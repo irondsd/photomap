@@ -1,0 +1,71 @@
+package dev.photomap.transfer
+
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ResultReceiver
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.jstasks.HeadlessJsTaskConfig
+import com.facebook.react.jstasks.HeadlessJsTaskContext
+import expo.modules.kotlin.functions.Queues
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+
+class SyncServiceModule : Module() {
+  private val main = Handler(Looper.getMainLooper())
+  private var owner: Context? = null
+  private var runId: Int? = null
+
+  override fun definition() = ModuleDefinition {
+    Name("PhotomapSyncService")
+    Events("onServiceStopped")
+
+    AsyncFunction("start") { id: Int ->
+      val react = requireNotNull(runtime.reactContext)
+      val context = react.applicationContext
+      val receiver = object : ResultReceiver(main) {
+        override fun onReceiveResult(code: Int, data: Bundle?) {
+          if (code == SyncService.READY) {
+            // Even a cancelled start must promote before we call stopService.
+            if (runId == id) owner = context
+            if (runId == null) context.stopService(Intent(context, SyncService::class.java))
+          } else if (runId == id) {
+            sendEvent("onServiceStopped", mapOf("id" to id, "timeout" to (code == SyncService.TIMEOUT)))
+          }
+        }
+      }
+      val intent = Intent(context, SyncService::class.java).putExtra("receiver", receiver)
+      val component = if (Build.VERSION.SDK_INT >= 26) {
+        context.startForegroundService(intent)
+      } else {
+        context.startService(intent)
+      }
+      checkNotNull(component)
+      owner = null
+      runId = id
+
+      // RN pauses timers on host pause unless a headless task is active. This task
+      // waits for the existing JS run, including the gaps between native uploads.
+      val data = Arguments.createMap().apply { putInt("id", id) }
+      HeadlessJsTaskContext.getInstance(react).startTask(
+        HeadlessJsTaskConfig("PhotomapSync", data, 0L, true)
+      )
+      Unit
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("stop") { id: Int ->
+      if (runId == id) stop()
+    }.runOnQueue(Queues.MAIN)
+
+    OnDestroy { main.post { stop() } }
+  }
+
+  private fun stop() {
+    owner?.let { it.stopService(Intent(it, SyncService::class.java)) }
+    owner = null
+    runId = null
+  }
+}

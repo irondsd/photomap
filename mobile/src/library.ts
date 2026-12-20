@@ -1,11 +1,14 @@
-import { AssetField, MediaType, Query, requestPermissionsAsync } from "expo-media-library";
+import { AssetField, getPermissionsAsync, MediaType, Query, requestPermissionsAsync } from "expo-media-library";
+import { Platform } from "react-native";
 import type { ManifestItem } from "./protocol";
 
 export type LibraryAccess = "all" | "limited" | "denied";
 
 /** Asks for photos and videos (and, through the config plugin, their locations). */
 export async function requestLibraryAccess(): Promise<LibraryAccess> {
-  const res = await requestPermissionsAsync(false, ["photo", "video"]);
+  // Requesting again on Android can wait for the Activity to resume, even with access.
+  const current = Platform.OS === "android" ? await getPermissionsAsync(false, ["photo", "video"]) : null;
+  const res = current?.granted ? current : await requestPermissionsAsync(false, ["photo", "video"]);
   if (!res.granted) return "denied";
   return res.accessPrivileges === "limited" ? "limited" : "all";
 }

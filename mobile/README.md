@@ -43,6 +43,16 @@ bun run android:release         # standalone build that runs without the Mac
 
 The app won't run in Expo Go, which doesn't have full media library access on Android. The commands above build it with your local SDK. `android/` is generated on each build and isn't checked in. Configure native settings in `app.json`.
 
+## Android background sync
+
+Rebuild the app after changing the local Expo module in `modules/photomap-sync-service`. A JavaScript reload alone cannot install the service.
+
+An automatic or manual sync started in Photomap can continue after you press Home or lock the screen. Keep the phone connected to the computer's wifi. On Android 13 and later, enable Photomap notifications in system settings if you want a shortcut back to sync progress. Sync also works with notifications off.
+
+The service runs only for the current sync. If Android stops it at the background time limit, reopen Photomap and tap Sync to send the remaining files. Force-stopping the app or removing it from Recents ends background support.
+
+To check a release build on a phone, queue several new files including a large video. Press Home during the first upload and verify on the computer that later files arrive before reopening Photomap. Repeat with an automatic sync and a locked screen. Reopen mid-transfer to check that progress continues without restarting. Check that Stop, completion, and a lost connection all clear the service with `adb shell dumpsys activity services dev.photomap.sync`.
+
 ## Checks
 
 ```bash
