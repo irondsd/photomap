@@ -38,8 +38,27 @@ class SyncServiceModule : Module() {
       DailySyncJob.activeRun == run
     }.runOnQueue(Queues.MAIN)
 
+    AsyncFunction("getDailyStatus") {
+      DailyReport.load(requireNotNull(runtime.reactContext).applicationContext)?.toMap()
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("saveDailyStatus") { due: Double, outcome: String, uploaded: Int, message: String? ->
+      val context = requireNotNull(runtime.reactContext).applicationContext
+      DailyReport.record(context, due.toLong(), outcome, uploaded, message)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("dailySyncProgressed") { run: Int ->
+      DailySyncJob.progressed(run)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("finishDailySync") { run: Int, retry: Boolean ->
+      DailySyncJob.finishing(run, retry)
+    }.runOnQueue(Queues.MAIN)
+
     OnStartObserving("onDailySyncStopped") {
-      DailySyncJob.onStopped = { run -> sendEvent("onDailySyncStopped", mapOf("run" to run)) }
+      DailySyncJob.onStopped = { run, outOfTime ->
+        sendEvent("onDailySyncStopped", mapOf("run" to run, "outOfTime" to outOfTime))
+      }
     }
     OnStopObserving("onDailySyncStopped") { DailySyncJob.onStopped = null }
 

@@ -29,6 +29,13 @@ export type SyncNotice = { text: string; settings?: boolean };
 
 export type DailySchedule = { enabled: boolean; minute: number; skipLowBattery: boolean };
 
+export type DailyStatus = {
+  at: number;
+  outcome: "done" | "skipped" | "failed" | "settings";
+  uploaded: number;
+  message: string | null;
+};
+
 export type AppSyncState = {
   server: string;
   host: string;
@@ -44,6 +51,7 @@ export type AppSyncState = {
   schedule?: DailySchedule;
   scheduleSaving?: boolean;
   scheduleError?: string;
+  dailyStatus?: DailyStatus | null;
 };
 
 export type AppCommand =

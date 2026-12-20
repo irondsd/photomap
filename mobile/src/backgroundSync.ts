@@ -6,6 +6,12 @@ export type SyncService = {
   };
 };
 
+export type SyncHold = {
+  /** Whether the foreground service was started and hasn't stopped since. */
+  held(): boolean;
+  release(): void;
+};
+
 let nextId = 0;
 const tasks = new Map<number, Promise<void>>();
 
@@ -18,14 +24,15 @@ export function keepSyncRunning(
   service: SyncService | null,
   controller: AbortController,
   notify: (text: string) => void,
-) {
+): SyncHold {
   const id = ++nextId;
   const unavailable = () => notify("Android couldn't keep sync running in the background. Keep Photomap open.");
   if (!service) {
     unavailable();
-    return () => {};
+    return { held: () => false, release() {} };
   }
 
+  let started = false;
   let finish!: () => void;
   const task = new Promise<void>((resolve) => {
     finish = resolve;
@@ -34,11 +41,12 @@ export function keepSyncRunning(
   const subscription = service.addListener("onServiceStopped", (event) => {
     if (event.id !== id) return;
     if (event.timeout) {
+      started = false;
       notify("Android reached its background sync limit. Open Photomap to continue syncing.");
       controller.abort();
     } else {
-      unavailable();
       release();
+      unavailable();
     }
   });
 
@@ -51,9 +59,14 @@ export function keepSyncRunning(
   };
 
   controller.signal.addEventListener("abort", release);
-  void service.start(id).catch(() => {
-    if (tasks.has(id)) unavailable();
-    release();
-  });
-  return release;
+  void service.start(id).then(
+    () => {
+      started = true;
+    },
+    () => {
+      if (tasks.has(id)) unavailable();
+      release();
+    },
+  );
+  return { held: () => started && tasks.has(id), release };
 }

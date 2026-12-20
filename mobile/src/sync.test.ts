@@ -66,6 +66,31 @@ describe("runSync", () => {
     expect([...stored].sort()).toEqual(["0", "1", "2", "3", "4"]);
   });
 
+  test("smallest first sends photos, then videos from the shortest, and still marks the last one", async () => {
+    const video = (n: number, duration: number | null) => ({ ...item(n), kind: "video" as const, duration });
+    const { deps } = fake([video(0, 600_000), video(1, null), item(2), video(3, 5_000), item(4)]);
+    const sent: [string, boolean][] = [];
+    deps.upload = async (i, _bytes, _signal, last) => void sent.push([i.id, last]);
+    const options = { onProgress() {}, signal: new AbortController().signal };
+    await runSync(deps, { ...options, smallestFirst: true });
+    expect(sent).toEqual([["2", false], ["4", false], ["3", false], ["0", false], ["1", true]]);
+    sent.length = 0;
+    await runSync(deps, options);
+    expect(sent.map(([id]) => id)).toEqual(["0", "1", "2", "3", "4"]);
+  });
+
+  test("stopping during the check is a cancel, not a lost connection", async () => {
+    const { deps } = fake(library(2));
+    const controller = new AbortController();
+    deps.check = async () => {
+      controller.abort();
+      throw new Error("Aborted");
+    };
+    const { result } = await run(deps, controller.signal);
+    expect(result.cancelled).toBe(true);
+    expect(result.stopped).toBeUndefined();
+  });
+
   test("pages through libraries larger than one check", async () => {
     const { deps, pages } = fake(library(CHECK_BATCH * 2 + 3));
     const { result } = await run(deps);

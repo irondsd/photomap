@@ -1,9 +1,12 @@
 import { ServerError } from "./api";
 import { CHECK_BATCH, type ManifestItem } from "./protocol";
 
+/** `duration` is a video's length in ms, which stands in for its size. */
+export type LibraryItem = ManifestItem & { duration?: number | null };
+
 export type SyncDeps = {
   /** A page of the library from the sync start date, oldest first. */
-  listPage(offset: number, limit: number): Promise<{ items: ManifestItem[]; count: number }>;
+  listPage(offset: number, limit: number): Promise<{ items: LibraryItem[]; count: number }>;
   /** Ids of the given items the server doesn't have. */
   check(items: ManifestItem[]): Promise<string[]>;
   upload(item: ManifestItem, onBytes: (sent: number, total: number) => void, signal: AbortSignal, last: boolean): Promise<void>;
@@ -44,10 +47,19 @@ export const UPLOAD_ATTEMPTS = 2;
  */
 export async function runSync(
   deps: SyncDeps,
-  { onProgress, signal }: { onProgress: (p: SyncProgress) => void; signal: AbortSignal },
+  {
+    onProgress,
+    signal,
+    smallestFirst = false,
+  }: {
+    onProgress: (p: SyncProgress) => void;
+    signal: AbortSignal;
+    /** Photos, then videos from the shortest, so a run with little time isn't spent on one long video. */
+    smallestFirst?: boolean;
+  },
 ): Promise<SyncResult> {
   const result: SyncResult = { scanned: 0, present: 0, uploaded: 0, failed: [], cancelled: false };
-  const missing: ManifestItem[] = [];
+  const missing: LibraryItem[] = [];
 
   try {
     for (let offset = 0; ; offset += CHECK_BATCH) {
@@ -63,8 +75,10 @@ export async function runSync(
       if (page.count < CHECK_BATCH) break;
     }
   } catch (e) {
+    if (signal.aborted) return { ...result, cancelled: true };
     return { ...result, stopped: describe(e) };
   }
+  if (smallestFirst) missing.sort((a, b) => length(a) - length(b));
 
   let consecutive = 0;
   for (const [i, item] of missing.entries()) {
@@ -105,6 +119,11 @@ export async function runSync(
     bytesTotal: 0,
   });
   return result;
+}
+
+/** Photos have no length and go first. A video that doesn't say how long it is goes last. */
+function length(item: LibraryItem): number {
+  return item.kind === "photo" ? 0 : item.duration || Number.MAX_SAFE_INTEGER;
 }
 
 async function uploadWithRetry(

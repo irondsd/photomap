@@ -1,6 +1,6 @@
 import { AssetField, getPermissionsAsync, MediaType, Query, requestPermissionsAsync } from "expo-media-library";
 import { Platform } from "react-native";
-import type { ManifestItem } from "./protocol";
+import type { LibraryItem } from "./sync";
 
 export type LibraryAccess = "all" | "limited" | "denied";
 
@@ -14,7 +14,7 @@ export async function requestLibraryAccess(): Promise<LibraryAccess> {
 }
 
 export type LibraryPage = {
-  items: ManifestItem[];
+  items: LibraryItem[];
   /** Assets the query returned, including ones skipped for missing a name or a capture time. */
   count: number;
 };
@@ -28,7 +28,7 @@ export async function listSince(since: number, offset: number, limit: number): P
     .offset(offset)
     .limit(limit)
     .exeForMetadata();
-  const items: ManifestItem[] = [];
+  const items: LibraryItem[] = [];
   for (const asset of assets) {
     if (!asset.filename || asset.creationTime == null) continue;
     items.push({
@@ -36,6 +36,7 @@ export async function listSince(since: number, offset: number, limit: number): P
       filename: asset.filename,
       takenAt: asset.creationTime,
       kind: asset.mediaType === MediaType.VIDEO ? "video" : "photo",
+      duration: asset.duration,
     });
   }
   return { items, count: assets.length };

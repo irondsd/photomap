@@ -51,14 +51,19 @@ An automatic or manual sync started in Photomap can continue after you press Hom
 
 The service runs only for the current sync. If Android stops it at the background time limit, reopen Photomap and tap Sync to send the remaining files. Force-stopping the app or removing it from Recents ends that active sync.
 
-In the Android app, open Library → Phone sync to turn on **Sync once a day** and save a time. The schedule is off by default and uses the phone's local time. Android can defer the run, and the paired server must be reachable. **Skip if battery is below 20%** applies to scheduled runs only. A force-stopped app needs to be opened again before Android can run its jobs.
+In the Android app, open Library → Phone sync to turn on **Sync once a day** and save a time. The schedule is off by default and uses the phone's local time. It runs on wifi only, and Android can defer it. **Skip if battery is below 20%** applies to scheduled runs only. A force-stopped app needs to be opened again before Android can run its jobs.
+
+If the computer doesn't answer or the connection drops, the run tries again after 15 minutes, then at doubling intervals until the next day's run. How the last one went shows under the schedule, and after three failed days in a row the app posts a notification.
+
+Android gives a scheduled run 10 minutes or a little more, so it sends photos first, then videos from the shortest. A video too long for that needs the app opened, or its battery use set to **Unrestricted** in Android's settings, which lets a scheduled run continue as a foreground service.
 
 To check a release build on a phone, queue several new files including a large video. Press Home during the first upload and verify on the computer that later files arrive before reopening Photomap. Repeat with an automatic sync and a locked screen. Reopen mid-transfer to check that progress continues without restarting. Check that Stop, completion, and a lost connection all clear the service with `adb shell dumpsys activity services dev.photomap.sync`.
 
 ## Checks
 
 ```bash
-bun test              # sync engine, pairing, formatting
+bun test              # sync engine, daily runs, pairing, formatting
+bun run test:android  # the schedule's dates and outcomes, in Kotlin; needs android/ from a build
 bun run typecheck
 bun run doctor        # expo-doctor: SDK-compatible dependency versions
 ```

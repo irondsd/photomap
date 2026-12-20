@@ -18,7 +18,7 @@ import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { webLink } from "./api";
 import { injectedBeforeLoad, parseWebMessage, stateScript, type AppSyncState } from "./bridge";
 import { host, probe, type Connection } from "./connection";
-import { scheduler, type DailySchedule } from "./dailySync";
+import { requestNotifications, scheduler, type DailySchedule, type DailyStatus } from "./dailySync";
 import type { Pairing } from "./pairing";
 import { SYNC_RANGES } from "./settings";
 import { radius, useTheme, type Theme } from "./theme";
@@ -51,6 +51,17 @@ export function Home({
   const [scheduleError, setScheduleError] = useState<string>();
   const [scheduleSaving, setScheduleSaving] = useState(false);
   const savingSchedule = useRef(false);
+  const [dailyStatus, setDailyStatus] = useState<DailyStatus | null>(null);
+
+  // Scheduled syncs run while the app is away, so look again each time it comes back.
+  useEffect(() => {
+    const load = () => void scheduler?.getDailyStatus().then(setDailyStatus).catch(() => {});
+    load();
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") load();
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     void scheduler?.getDailySchedule().then(setSchedule).catch(() => {
@@ -74,6 +85,8 @@ export function Home({
     try {
       await scheduler.setDailySchedule(enabled, minute, skipLowBattery);
       setSchedule({ enabled, minute, skipLowBattery });
+      if (enabled) void requestNotifications();
+      else setDailyStatus(null);
     } catch {
       setScheduleError("PhotoMap couldn't save the daily schedule. Try again.");
     } finally {
@@ -154,6 +167,7 @@ export function Home({
           schedule,
           scheduleSaving,
           scheduleError,
+          dailyStatus,
         }}
         onSync={() => sync.start(false)}
         onStop={sync.stop}

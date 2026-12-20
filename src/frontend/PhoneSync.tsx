@@ -10,6 +10,7 @@ import {
   usePhoneSync,
   type AppSyncState,
   type DailySchedule,
+  type DailyStatus,
 } from "./phoneApp";
 
 /** How long a finished sync's toast stays up when there's nothing to look at. */
@@ -199,7 +200,7 @@ function ScheduleForm({ schedule, saving }: { schedule: DailySchedule; saving: b
             <input type="checkbox" checked={skipLowBattery} disabled={saving} onChange={(event) => setSkipLowBattery(event.target.checked)} />
             <span>Skip if battery is below 20%</span>
           </label>
-          <div className="dim small">Android may run the sync later if the phone is asleep or offline.</div>
+          <div className="dim small">Runs on wifi only. Android may start it later if the phone is asleep or away from wifi.</div>
         </>
       )}
       {changed && (
@@ -208,6 +209,38 @@ function ScheduleForm({ schedule, saving }: { schedule: DailySchedule; saving: b
         </button>
       )}
     </form>
+  );
+}
+
+/** How the last scheduled sync went. It ran unseen, so this is the only place that says. */
+function DailyStatusLine({ status }: { status: DailyStatus }) {
+  const when = new Date(status.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  if (status.outcome === "done") {
+    return (
+      <div className="dim small">
+        Last daily sync {when}. {status.uploaded > 0 ? `${plural(status.uploaded, "file")} sent.` : "Nothing new to send."}
+      </div>
+    );
+  }
+  if (status.outcome === "skipped") {
+    return (
+      <div className="dim small">
+        Daily sync skipped {when}. {status.message}
+      </div>
+    );
+  }
+  return (
+    <div className="small">
+      <div className="error">
+        Daily sync didn&apos;t finish {when}.{status.uploaded > 0 && ` ${plural(status.uploaded, "file")} sent.`}
+      </div>
+      {status.message}{" "}
+      {status.outcome === "settings" && (
+        <button type="button" className="btn btn-small" onClick={() => sendToApp({ type: "settings" })}>
+          Open settings
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -271,6 +304,7 @@ export function PhoneSyncPanel() {
           saving={state.scheduleSaving ?? false}
         />
       )}
+      {state.schedule?.enabled && state.dailyStatus && <DailyStatusLine status={state.dailyStatus} />}
       {state.scheduleError && <div className="error small" role="alert">{state.scheduleError}</div>}
 
       <div className="row phone-sync-pairing">

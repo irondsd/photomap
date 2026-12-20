@@ -1,70 +1,46 @@
 import { requireOptionalNativeModule } from "expo";
 import { getPermissionsAsync } from "expo-media-library";
-import { AppRegistry, Platform } from "react-native";
+import { AppRegistry, PermissionsAndroid, Platform } from "react-native";
+import { keepSyncRunning, type SyncService } from "./backgroundSync";
 import { probe } from "./connection";
+import { createDailySync, type DailyNative, type DailyOutcome } from "./dailyRun";
 import { loadPairing, loadSyncRange } from "./settings";
 import { syncLibrary } from "./syncRunner";
 
 export type DailySchedule = { enabled: boolean; minute: number; skipLowBattery: boolean };
 
-type Scheduler = {
+/** How the last scheduled sync went, including its retries. */
+export type DailyStatus = { at: number; outcome: DailyOutcome; uploaded: number; message: string | null };
+
+type Scheduler = DailyNative & {
   getDailySchedule(): Promise<DailySchedule>;
   setDailySchedule(enabled: boolean, minute: number, skipLowBattery: boolean): Promise<void>;
-  isDailySyncActive(run: number): Promise<boolean>;
-  addListener(event: "onDailySyncStopped", listener: (event: { run: number }) => void): { remove(): void };
+  getDailyStatus(): Promise<DailyStatus | null>;
 };
 
+/** Longer than when someone is waiting: a computer woken by the network needs a few seconds. */
+const PROBE_TIMEOUT_MS = 10_000;
+
 const native = Platform.OS === "android" ? requireOptionalNativeModule<Partial<Scheduler>>("PhotomapSyncService") : null;
-// Also allow this bundle to run on Android builds from before scheduling was added.
-export const scheduler = native?.getDailySchedule ? (native as Scheduler) : null;
+// Also allow this bundle to run on Android builds from before scheduling reported its outcome.
+export const scheduler = native?.getDailyStatus ? (native as Scheduler) : null;
 
-let foreground = false;
-let scheduled: { controller: AbortController; done: Promise<void> } | null = null;
+const daily = createDailySync({
+  native: scheduler as Scheduler,
+  loadPairing,
+  loadRange: loadSyncRange,
+  hasAccess: async () => (await getPermissionsAsync(false, ["photo", "video"])).granted,
+  probe: (pairing) => probe(pairing, PROBE_TIMEOUT_MS),
+  sync: syncLibrary,
+  hold: (controller, onLost) => keepSyncRunning(native as unknown as SyncService, controller, onLost),
+});
 
-export function claimForegroundSync() {
-  if (foreground) return null;
-  foreground = true;
-  scheduled?.controller.abort();
-  return {
-    ready: scheduled?.done,
-    release: () => {
-      foreground = false;
-    },
-  };
-}
+export const { claimForegroundSync, finishBeforeUnpair } = daily;
 
-export async function finishBeforeUnpair() {
-  scheduled?.controller.abort();
-  await scheduled?.done;
-}
+if (scheduler) AppRegistry.registerHeadlessTask("PhotomapDailySync", () => daily.task);
 
-if (scheduler) {
-  const service = scheduler;
-  AppRegistry.registerHeadlessTask("PhotomapDailySync", () => async ({ run }: { run: number }) => {
-    if (foreground || scheduled) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const subscription = service.addListener("onDailySyncStopped", (event) => {
-      if (event.run === run) controller.abort();
-    });
-    const done = (async () => {
-      if (!(await service.isDailySyncActive(run))) return;
-      const pairing = await loadPairing();
-      if (!pairing || signal.aborted) return;
-      const [access, range] = await Promise.all([getPermissionsAsync(false, ["photo", "video"]), loadSyncRange()]);
-      if (!access.granted || signal.aborted) return;
-      const connection = await probe(pairing);
-      if (connection.state !== "online" || signal.aborted) return;
-      await syncLibrary(pairing, range, { signal, onProgress: () => {} });
-    })();
-    scheduled = { controller, done };
-    try {
-      await done;
-    } catch (error) {
-      console.warn("Daily photo sync ended early", error);
-    } finally {
-      subscription.remove();
-      scheduled = null;
-    }
-  });
+/** Daily syncs that keep failing are reported in a notification, which Android 13 asks about first. */
+export async function requestNotifications() {
+  if (Platform.OS !== "android" || Number(Platform.Version) < 33) return;
+  await PermissionsAndroid.request("android.permission.POST_NOTIFICATIONS").catch(() => {});
 }

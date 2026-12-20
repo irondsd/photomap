@@ -18,13 +18,39 @@ export class ServerError extends Error {
   }
 }
 
-async function request<T>(pairing: Pairing, path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(pairing.url + path, {
-    ...init,
-    headers: { Authorization: `Bearer ${pairing.token}`, "Content-Type": "application/json", ...init.headers },
-  });
-  if (!res.ok) throw new ServerError(res.status, errorMessage(res.status, await res.text()));
-  return (await res.json()) as T;
+/** React Native's fetch waits forever by default, as it would on a computer that fell asleep mid-request. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+
+async function request<T>(
+  pairing: Pairing,
+  path: string,
+  { signal, ...init }: Omit<RequestInit, "signal"> & { signal?: AbortSignal } = {},
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  signal?.addEventListener("abort", abort);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    abort();
+  }, timeoutMs);
+  try {
+    const res = await fetch(pairing.url + path, {
+      ...init,
+      signal: controller.signal,
+      headers: { Authorization: `Bearer ${pairing.token}`, "Content-Type": "application/json", ...init.headers },
+    });
+    if (!res.ok) throw new ServerError(res.status, errorMessage(res.status, await res.text()));
+    return (await res.json()) as T;
+  } catch (e) {
+    if (timedOut && !(e instanceof ServerError)) throw new Error(`${pairing.name} stopped answering.`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
 }
 
 /** The message to show for a failed request: the server's own `{ error }` when it sent one. */
@@ -53,8 +79,14 @@ export async function webLink(pairing: Pairing): Promise<string> {
   return pairing.url + res.path;
 }
 
-export async function check(pairing: Pairing, items: ManifestItem[], signal?: AbortSignal): Promise<string[]> {
+export async function check(
+  pairing: Pairing,
+  items: ManifestItem[],
+  signal?: AbortSignal,
+  timeoutMs?: number,
+): Promise<string[]> {
   const body: CheckRequest = { items };
-  const res = await request<CheckResponse>(pairing, "/api/sync/check", { method: "POST", body: JSON.stringify(body), signal });
+  const init = { method: "POST", body: JSON.stringify(body), signal };
+  const res = await request<CheckResponse>(pairing, "/api/sync/check", init, timeoutMs);
   return res.missing;
 }

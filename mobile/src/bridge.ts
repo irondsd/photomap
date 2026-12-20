@@ -1,7 +1,7 @@
 // Messages between this app and the Photomap web app it shows in a WebView.
 // The web app keeps a copy of these types in src/frontend/phoneApp.ts; keep the two in step.
 
-import type { DailySchedule } from "./dailySync";
+import type { DailySchedule, DailyStatus } from "./dailySync";
 import type { SyncProgress, SyncResult } from "./sync";
 
 export const BRIDGE_VERSION = 1;
@@ -32,6 +32,8 @@ export type AppSyncState = {
   schedule?: DailySchedule;
   scheduleSaving?: boolean;
   scheduleError?: string;
+  /** How the last scheduled sync went; null before the first one. */
+  dailyStatus?: DailyStatus | null;
 };
 
 /** From the web app to this one. */

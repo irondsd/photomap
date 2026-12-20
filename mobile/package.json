@@ -30,6 +30,7 @@
     "android": "expo run:android",
     "android:release": "expo run:android --variant release",
     "test": "bun test",
+    "test:android": "cd android && ./gradlew :photomap-sync-service:testDebugUnitTest",
     "typecheck": "tsc --noEmit",
     "doctor": "expo-doctor",
     "lint": "expo lint"

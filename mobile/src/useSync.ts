@@ -94,7 +94,7 @@ export function useSync(pairing: Pairing, onStopped: (result: SyncResult) => voi
           release = keepSyncRunning(service, controller, (text) => {
             warning = text;
             update({ notice: { text } });
-          });
+          }).release;
         }
         await claim.ready?.catch(() => {});
         await loaded.current;

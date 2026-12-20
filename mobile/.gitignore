@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# build output of the local native modules
+/modules/*/android/build/
