@@ -2,6 +2,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { finishBeforeUnpair, scheduler } from "./src/dailySync";
 import type { Pairing } from "./src/pairing";
 import { Home } from "./src/Home";
 import { Scanner } from "./src/Scanner";
@@ -31,6 +32,8 @@ export default function App() {
 
   async function unpair() {
     await savePairing(null);
+    await finishBeforeUnpair().catch(() => {});
+    await scheduler?.setDailySchedule(false, 120, true).catch(() => {});
     setScreen({ kind: "welcome" });
   }
 

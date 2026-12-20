@@ -3198,6 +3198,12 @@ h4 {
   font-size: 14px;
   font-weight: 600;
 }
+.phone-sync-schedule-option {
+  gap: 8px;
+}
+.phone-sync-schedule-save {
+  justify-self: start;
+}
 .phone-sync-pairing {
   justify-content: space-between;
 }

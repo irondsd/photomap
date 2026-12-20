@@ -9,6 +9,7 @@ import {
   syncNeedsAttention,
   usePhoneSync,
   type AppSyncState,
+  type DailySchedule,
 } from "./phoneApp";
 
 /** How long a finished sync's toast stays up when there's nothing to look at. */
@@ -167,6 +168,49 @@ export function SyncToast({ onOpenSettings }: { onOpenSettings(): void }) {
   );
 }
 
+function ScheduleForm({ schedule, saving }: { schedule: DailySchedule; saving: boolean }) {
+  const [enabled, setEnabled] = useState(schedule.enabled);
+  const [minute, setMinute] = useState(schedule.minute);
+  const [skipLowBattery, setSkipLowBattery] = useState(schedule.skipLowBattery);
+  const time = Number.isFinite(minute)
+    ? [Math.floor(minute / 60), minute % 60].map((part) => String(part).padStart(2, "0")).join(":")
+    : "";
+  const changed = enabled !== schedule.enabled || minute !== schedule.minute || skipLowBattery !== schedule.skipLowBattery;
+
+  return (
+    <form className="phone-sync-card" onSubmit={(event) => {
+      event.preventDefault();
+      sendToApp({ type: "schedule", enabled, minute: Number.isFinite(minute) ? minute : schedule.minute, skipLowBattery });
+    }}>
+      <label className="row phone-sync-schedule-option">
+        <input type="checkbox" checked={enabled} disabled={saving} onChange={(event) => setEnabled(event.target.checked)} />
+        <strong>Sync once a day</strong>
+      </label>
+      {enabled && (
+        <>
+          <label className="row phone-sync-schedule-option">
+            <span>Sync time</span>
+            <input type="time" required value={time} disabled={saving} onChange={(event) => {
+              const value = event.target.valueAsNumber;
+              setMinute(Number.isFinite(value) ? value / 60_000 : NaN);
+            }} />
+          </label>
+          <label className="row phone-sync-schedule-option">
+            <input type="checkbox" checked={skipLowBattery} disabled={saving} onChange={(event) => setSkipLowBattery(event.target.checked)} />
+            <span>Skip if battery is below 20%</span>
+          </label>
+          <div className="dim small">Android may run the sync later if the phone is asleep or offline.</div>
+        </>
+      )}
+      {changed && (
+        <button type="submit" className="btn btn-small phone-sync-schedule-save" disabled={saving}>
+          {saving ? "Saving…" : "Save schedule"}
+        </button>
+      )}
+    </form>
+  );
+}
+
 /** Library → Phone sync, inside the phone app: this phone's sync rather than the pairing code. */
 export function PhoneSyncPanel() {
   const state = usePhoneSync();
@@ -219,6 +263,15 @@ export function PhoneSyncPanel() {
           Sync now
         </button>
       )}
+
+      {state.schedule && (
+        <ScheduleForm
+          key={JSON.stringify(state.schedule)}
+          schedule={state.schedule}
+          saving={state.scheduleSaving ?? false}
+        />
+      )}
+      {state.scheduleError && <div className="error small" role="alert">{state.scheduleError}</div>}
 
       <div className="row phone-sync-pairing">
         <button className="btn btn-small btn-ghost" onClick={() => sendToApp({ type: "rescan" })}>

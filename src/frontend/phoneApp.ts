@@ -27,6 +27,8 @@ export type SyncResult = {
 
 export type SyncNotice = { text: string; settings?: boolean };
 
+export type DailySchedule = { enabled: boolean; minute: number; skipLowBattery: boolean };
+
 export type AppSyncState = {
   server: string;
   host: string;
@@ -39,6 +41,9 @@ export type AppSyncState = {
   result: SyncResult | null;
   notice: SyncNotice | null;
   finishedAt: number | null;
+  schedule?: DailySchedule;
+  scheduleSaving?: boolean;
+  scheduleError?: string;
 };
 
 export type AppCommand =
@@ -46,6 +51,7 @@ export type AppCommand =
   | { type: "sync" }
   | { type: "stop" }
   | { type: "range"; id: string }
+  | ({ type: "schedule" } & DailySchedule)
   | { type: "settings" }
   | { type: "rescan" }
   | { type: "unpair" }

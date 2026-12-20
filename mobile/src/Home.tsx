@@ -18,6 +18,7 @@ import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { webLink } from "./api";
 import { injectedBeforeLoad, parseWebMessage, stateScript, type AppSyncState } from "./bridge";
 import { host, probe, type Connection } from "./connection";
+import { scheduler, type DailySchedule } from "./dailySync";
 import type { Pairing } from "./pairing";
 import { SYNC_RANGES } from "./settings";
 import { radius, useTheme, type Theme } from "./theme";
@@ -46,6 +47,41 @@ export function Home({
   /** The one-time sign-in link the WebView opens with; null until the computer answers. */
   const [webUrl, setWebUrl] = useState<string | null>(null);
   const latest = useRef(0);
+  const [schedule, setSchedule] = useState<DailySchedule>();
+  const [scheduleError, setScheduleError] = useState<string>();
+  const [scheduleSaving, setScheduleSaving] = useState(false);
+  const savingSchedule = useRef(false);
+
+  useEffect(() => {
+    void scheduler?.getDailySchedule().then(setSchedule).catch(() => {
+      setScheduleError("PhotoMap couldn't load the daily schedule.");
+    });
+  }, []);
+
+  async function saveSchedule({ enabled, minute, skipLowBattery }: DailySchedule) {
+    if (
+      !scheduler ||
+      savingSchedule.current ||
+      typeof enabled !== "boolean" ||
+      !Number.isInteger(minute) ||
+      minute < 0 ||
+      minute >= 1440 ||
+      typeof skipLowBattery !== "boolean"
+    ) return;
+    savingSchedule.current = true;
+    setScheduleSaving(true);
+    setScheduleError(undefined);
+    try {
+      await scheduler.setDailySchedule(enabled, minute, skipLowBattery);
+      setSchedule({ enabled, minute, skipLowBattery });
+    } catch {
+      setScheduleError("PhotoMap couldn't save the daily schedule. Try again.");
+    } finally {
+      savingSchedule.current = false;
+      setScheduleSaving(false);
+    }
+  }
+
   const connectionRef = useRef(connection);
   const startSync = useRef<((auto: boolean) => void) | null>(null);
 
@@ -115,10 +151,14 @@ export function Home({
           host: host(pairing.url),
           ranges: SYNC_RANGES.map(({ id, label }) => ({ id, label })),
           ...sync.state,
+          schedule,
+          scheduleSaving,
+          scheduleError,
         }}
         onSync={() => sync.start(false)}
         onStop={sync.stop}
         onRange={sync.setRange}
+        onSchedule={saveSchedule}
         onRescan={onRescan}
         onUnpair={() => confirmUnpair(pairing, onUnpair)}
         onLost={retry}
@@ -150,6 +190,7 @@ function WebShell({
   onSync,
   onStop,
   onRange,
+  onSchedule,
   onRescan,
   onUnpair,
   onLost,
@@ -161,6 +202,7 @@ function WebShell({
   onSync(): void;
   onStop(): void;
   onRange(id: string): void;
+  onSchedule(schedule: DailySchedule): void;
   onRescan(): void;
   onUnpair(): void;
   /** The page couldn't load at all: the computer has probably gone to sleep. */
@@ -205,6 +247,9 @@ function WebShell({
         break;
       case "range":
         onRange(msg.id);
+        break;
+      case "schedule":
+        onSchedule(msg);
         break;
       case "settings":
         void Linking.openSettings();

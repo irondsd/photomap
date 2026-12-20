@@ -53,8 +53,8 @@ export async function webLink(pairing: Pairing): Promise<string> {
   return pairing.url + res.path;
 }
 
-export async function check(pairing: Pairing, items: ManifestItem[]): Promise<string[]> {
+export async function check(pairing: Pairing, items: ManifestItem[], signal?: AbortSignal): Promise<string[]> {
   const body: CheckRequest = { items };
-  const res = await request<CheckResponse>(pairing, "/api/sync/check", { method: "POST", body: JSON.stringify(body) });
+  const res = await request<CheckResponse>(pairing, "/api/sync/check", { method: "POST", body: JSON.stringify(body), signal });
   return res.missing;
 }

@@ -49,7 +49,9 @@ Rebuild the app after changing the local Expo module in `modules/photomap-sync-s
 
 An automatic or manual sync started in Photomap can continue after you press Home or lock the screen. Keep the phone connected to the computer's wifi. On Android 13 and later, enable Photomap notifications in system settings if you want a shortcut back to sync progress. Sync also works with notifications off.
 
-The service runs only for the current sync. If Android stops it at the background time limit, reopen Photomap and tap Sync to send the remaining files. Force-stopping the app or removing it from Recents ends background support.
+The service runs only for the current sync. If Android stops it at the background time limit, reopen Photomap and tap Sync to send the remaining files. Force-stopping the app or removing it from Recents ends that active sync.
+
+In the Android app, open Library → Phone sync to turn on **Sync once a day** and save a time. The schedule is off by default and uses the phone's local time. Android can defer the run, and the paired server must be reachable. **Skip if battery is below 20%** applies to scheduled runs only. A force-stopped app needs to be opened again before Android can run its jobs.
 
 To check a release build on a phone, queue several new files including a large video. Press Home during the first upload and verify on the computer that later files arrive before reopening Photomap. Repeat with an automatic sync and a locked screen. Reopen mid-transfer to check that progress continues without restarting. Check that Stop, completion, and a lost connection all clear the service with `adb shell dumpsys activity services dev.photomap.sync`.
 

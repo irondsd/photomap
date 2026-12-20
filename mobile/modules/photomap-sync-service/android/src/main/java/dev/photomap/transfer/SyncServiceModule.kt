@@ -21,7 +21,27 @@ class SyncServiceModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("PhotomapSyncService")
-    Events("onServiceStopped")
+    Events("onServiceStopped", "onDailySyncStopped")
+
+    AsyncFunction("getDailySchedule") {
+      val context = requireNotNull(runtime.reactContext).applicationContext
+      DailySchedule.load(context).also { DailySchedule.ensureQueued(context, it) }.toMap()
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("setDailySchedule") { enabled: Boolean, minute: Int, skipLowBattery: Boolean ->
+      require(minute in 0..1439)
+      val context = requireNotNull(runtime.reactContext).applicationContext
+      DailySchedule.save(context, DailySchedule(enabled, minute, skipLowBattery))
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("isDailySyncActive") { run: Int ->
+      DailySyncJob.activeRun == run
+    }.runOnQueue(Queues.MAIN)
+
+    OnStartObserving("onDailySyncStopped") {
+      DailySyncJob.onStopped = { run -> sendEvent("onDailySyncStopped", mapOf("run" to run)) }
+    }
+    OnStopObserving("onDailySyncStopped") { DailySyncJob.onStopped = null }
 
     AsyncFunction("start") { id: Int ->
       val react = requireNotNull(runtime.reactContext)

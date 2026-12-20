@@ -2,14 +2,14 @@ import { requireOptionalNativeModule } from "expo";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppRegistry, Platform } from "react-native";
-import { check } from "./api";
 import { keepSyncRunning, waitForSync, type SyncService } from "./backgroundSync";
 import type { SyncNotice } from "./bridge";
-import { listSince, requestLibraryAccess } from "./library";
+import { claimForegroundSync } from "./dailySync";
+import { requestLibraryAccess } from "./library";
 import type { Pairing } from "./pairing";
-import { loadSyncRange, rangeStart, saveSyncRange, SYNC_RANGES, type SyncRangeId } from "./settings";
-import { runSync, type SyncProgress, type SyncResult } from "./sync";
-import { uploadItem } from "./transfer";
+import { loadSyncRange, saveSyncRange, SYNC_RANGES, type SyncRangeId } from "./settings";
+import type { SyncProgress, SyncResult } from "./sync";
+import { syncLibrary } from "./syncRunner";
 
 const service = Platform.OS === "android" ? requireOptionalNativeModule<SyncService>("PhotomapSyncService") : null;
 if (service) AppRegistry.registerHeadlessTask("PhotomapSync", () => waitForSync);
@@ -72,6 +72,8 @@ export function useSync(pairing: Pairing, onStopped: (result: SyncResult) => voi
       // Set synchronously below, so two quick calls can't both start.
       if (abort.current) return;
       if (auto && finished.current !== null && Date.now() - finished.current < AUTO_SYNC_GAP_MS) return;
+      const claim = claimForegroundSync();
+      if (!claim) return;
       const controller = new AbortController();
       abort.current = controller;
 
@@ -94,6 +96,7 @@ export function useSync(pairing: Pairing, onStopped: (result: SyncResult) => voi
             update({ notice: { text } });
           });
         }
+        await claim.ready?.catch(() => {});
         await loaded.current;
         if (controller.signal.aborted) return;
         const access = await requestLibraryAccess();
@@ -106,20 +109,16 @@ export function useSync(pairing: Pairing, onStopped: (result: SyncResult) => voi
         if (access === "limited" && !warning) update({ notice: { text: "You've allowed only some photos, so only those sync." } });
         if (controller.signal.aborted) return;
         await activateKeepAwakeAsync(KEEP_AWAKE).catch(() => {});
-        const since = rangeStart(latest.current.range);
-        result = await runSync(
-          {
-            listPage: (offset, limit) => listSince(since, offset, limit),
-            check: (items) => check(pairing, items),
-            upload: (...args) => uploadItem(pairing, ...args),
-          },
-          { onProgress: (progress) => update({ progress }), signal: controller.signal },
-        );
+        result = await syncLibrary(pairing, latest.current.range, {
+          onProgress: (progress) => update({ progress }),
+          signal: controller.signal,
+        });
         update({ result });
       } catch (e) {
         update({ notice: { text: e instanceof Error ? e.message : String(e) } });
       } finally {
         release?.();
+        claim.release();
         abort.current = null;
         finished.current = Date.now();
         update({ running: false, progress: null, finishedAt: finished.current });
