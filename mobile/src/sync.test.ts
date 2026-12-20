@@ -47,6 +47,18 @@ const run = (deps: SyncDeps, signal = new AbortController().signal) => {
 };
 
 describe("runSync", () => {
+  test("marks only the last missing file, including its retries", async () => {
+    const { deps } = fake(library(4), ["1", "3"], (i, n) => i.id === "2" && n === 1 ? new Error("lost") : null);
+    const upload = deps.upload;
+    const flags: boolean[] = [];
+    deps.upload = (...args) => {
+      flags.push(args[3]);
+      return upload(...args);
+    };
+    await run(deps);
+    expect(flags).toEqual([false, true, true]);
+  });
+
   test("uploads only what the server lacks", async () => {
     const { deps, stored } = fake(library(5), ["0", "2"]);
     const { result } = await run(deps);
@@ -119,8 +131,8 @@ describe("runSync", () => {
     const controller = new AbortController();
     const { deps, stored } = fake(library(5));
     const upload = deps.upload;
-    deps.upload = async (i, onBytes, signal) => {
-      await upload(i, onBytes, signal);
+    deps.upload = async (i, onBytes, signal, last) => {
+      await upload(i, onBytes, signal, last);
       if (i.id === "1") controller.abort();
     };
     const { result } = await run(deps, controller.signal);

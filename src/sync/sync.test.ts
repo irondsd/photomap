@@ -124,6 +124,19 @@ describe("web app for paired phones", () => {
 });
 
 describe("check and upload", () => {
+  test("flushes pending uploads immediately on the final file, once even with retries", async () => {
+    let scans = 0;
+    const scan = () => scans++;
+    await send(upload("first.jpg", MARCH, "first"), scan);
+    expect(scans).toBe(0);
+    for (let i = 0; i < 2; i++) {
+      const last = upload("last.jpg", MARCH, "last");
+      last.headers.set(UPLOAD_HEADERS.last, "1");
+      expect((await send(last, scan)).status).toBe(200);
+      expect(scans).toBe(1);
+    }
+  });
+
   test("stores a file under year/month and stops asking for it", async () => {
     const item: ManifestItem = { id: "a", filename: "IMG_0001.jpg", takenAt: MARCH, kind: "photo" };
     expect(await check([item])).toEqual({ missing: ["a"] });

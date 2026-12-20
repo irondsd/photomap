@@ -6,13 +6,13 @@ import { DEFAULT_SYNC_DIR, SYNC_PORT } from "../config";
 import { getMeta, setMeta } from "../db";
 import { normalizeFolder } from "../scan/roots";
 import { dockerFolders, folderProblem, inDocker, syncDir, syncLayout } from "./folder";
-import { PROTOCOL_VERSION, type HelloResponse, type PairingPayload, type WebCodeResponse } from "./protocol";
+import { PROTOCOL_VERSION, UPLOAD_HEADERS, type HelloResponse, type PairingPayload, type WebCodeResponse } from "./protocol";
 import { missingItems, parseManifest, parseUpload, receive, syncedCount, UploadError } from "./receive";
 
 const TOKEN_KEY = "sync_token";
 const ENABLED_KEY = "sync_enabled";
 
-/** Uploads stop arriving for this long before the sync folder is rescanned. */
+/** Fallback for interrupted runs and phones that do not mark their final upload. */
 const SCAN_DELAY_MS = 8_000;
 
 const serverName = () =>
@@ -111,9 +111,16 @@ export function handleSync(req: Request, onReceived: () => void): Response | Pro
     const length = req.headers.get("content-length");
     return receive(syncDir(), upload, req.body, length ? Number(length) : null, syncLayout()).then(
       ({ path, created }) => {
-        if (created) {
+        // A retried final file may already exist while earlier files still need a scan.
+        const last = req.headers.get(UPLOAD_HEADERS.last) === "1";
+        if (created || (last && scanTimer)) {
           if (scanTimer) clearTimeout(scanTimer);
-          scanTimer = setTimeout(onReceived, SCAN_DELAY_MS);
+          const flush = () => {
+            scanTimer = null;
+            onReceived();
+          };
+          if (last) flush();
+          else scanTimer = setTimeout(flush, SCAN_DELAY_MS);
         }
         return json({ path });
       },

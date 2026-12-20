@@ -10,6 +10,7 @@ export async function uploadItem(
   item: ManifestItem,
   onBytes: (sent: number, total: number) => void,
   signal: AbortSignal,
+  last: boolean,
 ): Promise<void> {
   const uri = await new Asset(item.id).getUri();
   const res = await new File(uri).upload(`${pairing.url}/api/sync/file`, {
@@ -20,6 +21,7 @@ export async function uploadItem(
       [UPLOAD_HEADERS.filename]: encodeURIComponent(item.filename),
       [UPLOAD_HEADERS.takenAt]: String(item.takenAt),
       [UPLOAD_HEADERS.kind]: item.kind,
+      ...(last ? { [UPLOAD_HEADERS.last]: "1" } : {}),
     },
     onProgress: ({ bytesSent, totalBytes }) => onBytes(bytesSent, totalBytes),
     signal,

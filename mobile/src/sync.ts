@@ -6,7 +6,7 @@ export type SyncDeps = {
   listPage(offset: number, limit: number): Promise<{ items: ManifestItem[]; count: number }>;
   /** Ids of the given items the server doesn't have. */
   check(items: ManifestItem[]): Promise<string[]>;
-  upload(item: ManifestItem, onBytes: (sent: number, total: number) => void, signal: AbortSignal): Promise<void>;
+  upload(item: ManifestItem, onBytes: (sent: number, total: number) => void, signal: AbortSignal, last: boolean): Promise<void>;
 };
 
 export type SyncProgress =
@@ -81,7 +81,7 @@ export async function runSync(
       });
     report(0, 0);
     try {
-      await uploadWithRetry(deps, item, report, signal);
+      await uploadWithRetry(deps, item, report, signal, i === missing.length - 1);
       result.uploaded++;
       consecutive = 0;
     } catch (e) {
@@ -112,10 +112,11 @@ async function uploadWithRetry(
   item: ManifestItem,
   onBytes: (sent: number, total: number) => void,
   signal: AbortSignal,
+  last: boolean,
 ): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await deps.upload(item, onBytes, signal);
+      return await deps.upload(item, onBytes, signal, last);
     } catch (e) {
       if (signal.aborted || e instanceof ServerError || attempt >= UPLOAD_ATTEMPTS) throw e;
     }

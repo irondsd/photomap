@@ -93,7 +93,7 @@ export function useSync(pairing: Pairing, onStopped: (result: SyncResult) => voi
           {
             listPage: (offset, limit) => listSince(since, offset, limit),
             check: (items) => check(pairing, items),
-            upload: (item, onBytes, signal) => uploadItem(pairing, item, onBytes, signal),
+            upload: (...args) => uploadItem(pairing, ...args),
           },
           { onProgress: (progress) => update({ progress }), signal: controller.signal },
         );

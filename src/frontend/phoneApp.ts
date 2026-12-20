@@ -79,6 +79,16 @@ export function usePhoneSync(): AppSyncState | null {
   return useSyncExternalStore(inPhoneApp ? subscribe : noop, inPhoneApp ? snapshot : nothing);
 }
 
+// Subscribe to completed uploads without rerendering the gallery on every byte update.
+function uploadFinishedAt() {
+  const state = snapshot();
+  return state?.result?.uploaded && !state.running ? state.finishedAt : null;
+}
+
+export function useUploadFinishedAt() {
+  return useSyncExternalStore(inPhoneApp ? subscribe : noop, inPhoneApp ? uploadFinishedAt : nothing);
+}
+
 const noop = () => () => {};
 const nothing = () => null;
 

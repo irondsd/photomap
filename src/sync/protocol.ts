@@ -55,6 +55,7 @@ export const UPLOAD_HEADERS = {
   filename: "X-Photomap-Filename",
   takenAt: "X-Photomap-Taken-At",
   kind: "X-Photomap-Kind",
+  last: "X-Photomap-Last",
 } as const;
 
 export type UploadResponse = {

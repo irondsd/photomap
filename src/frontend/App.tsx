@@ -17,7 +17,7 @@ import { Sidebar, type SidebarTab } from "./Sidebar";
 import { Viewer } from "./Viewer";
 import { AddFolder, Library, ScanProgress, type LibraryTab, type ScanStatus, type Stats } from "./Library";
 import { SyncToast } from "./PhoneSync";
-import { useAppBridge } from "./phoneApp";
+import { useAppBridge, useUploadFinishedAt } from "./phoneApp";
 import { Gallery } from "./Gallery";
 import { PeopleView, personName } from "./People";
 import { albumRequest, AlbumEditDialog, AlbumHeader, AlbumList, AlbumPicker } from "./AlbumViews";
@@ -565,6 +565,8 @@ export function App() {
 
   const groupBounds = personId != null ? personBounds : albumBounds;
 
+  const uploadFinishedAt = useUploadFinishedAt();
+
   // Poll scan status while a scan runs; reload the index as it lands.
   const pollScan = useCallback(async () => {
     const s = (await (await fetch("/api/scan")).json()) as ScanStatus;
@@ -586,14 +588,16 @@ export function App() {
           await refresh();
         }
       }
-      if (!stop) timer = setTimeout(loop, s?.running ? 1000 : 4000);
+      // The final upload starts the scan before its response reaches the phone.
+      const justUploaded = uploadFinishedAt !== null && Date.now() - uploadFinishedAt < 3000;
+      if (!stop) timer = setTimeout(loop, !s?.running ? 4000 : justUploaded ? 250 : 1000);
     };
     loop();
     return () => {
       stop = true;
       clearTimeout(timer);
     };
-  }, [pollScan, refresh]);
+  }, [pollScan, refresh, uploadFinishedAt]);
 
   // ------------------------------------------------------------ clustering
   useEffect(() => {
