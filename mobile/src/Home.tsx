@@ -1,5 +1,5 @@
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -24,9 +24,7 @@ import { radius, useTheme, type Theme } from "./theme";
 import { useSync } from "./useSync";
 
 // The typings default WebView's extra props to `undefined`, which TypeScript now intersects to `never`.
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-const PageView = WebView<{}>;
-type PageView = WebView<{}>;
+const PageView = WebView<object>;
 
 /** The web app's `--panel`: its top bar and tab bar, which the system bars sit against. */
 const BAR = { light: "#ffffff", dark: "#1b1b1b" };
@@ -49,54 +47,63 @@ export function Home({
   const [webUrl, setWebUrl] = useState<string | null>(null);
   const latest = useRef(0);
   const connectionRef = useRef(connection);
-  connectionRef.current = connection;
-
-  const sync = useSync(pairing, () => void connect(true));
-  const runningRef = useRef(sync.state.running);
-  runningRef.current = sync.state.running;
-  const startSync = sync.start;
+  const startSync = useRef<((auto: boolean) => void) | null>(null);
 
   /**
    * Checks the computer is there. A `quiet` check (the web app is already showing) keeps it on
    * screen while it asks, and only swaps it out if the computer has gone.
    */
   const connect = useCallback(
-    async (quiet: boolean) => {
+    (quiet: boolean) => {
       const id = ++latest.current;
-      if (!quiet) setConnection({ state: "checking" });
-      const next = await probe(pairing);
-      if (id !== latest.current) return;
-      if (next.state !== "online") {
-        setConnection(next);
-        setWebUrl(null);
-        return;
-      }
-      if (!quiet || connectionRef.current.state !== "online") {
-        try {
-          const url = await webLink(pairing);
-          if (id !== latest.current) return;
-          setWebUrl(url);
-        } catch (e) {
-          if (id === latest.current) {
-            setConnection({ state: "offline", reason: e instanceof Error ? e.message : String(e) });
-          }
+      return probe(pairing).then(async (next) => {
+        if (id !== latest.current) return;
+        if (next.state !== "online") {
+          setConnection(next);
+          setWebUrl(null);
           return;
         }
-      }
-      setConnection(next);
-      startSync(true);
+        if (!quiet || connectionRef.current.state !== "online") {
+          try {
+            const url = await webLink(pairing);
+            if (id !== latest.current) return;
+            setWebUrl(url);
+          } catch (e) {
+            if (id === latest.current) {
+              setConnection({ state: "offline", reason: e instanceof Error ? e.message : String(e) });
+            }
+            return;
+          }
+        }
+        setConnection(next);
+        startSync.current?.(true);
+      });
     },
-    [pairing, startSync],
+    [pairing],
   );
+
+  const sync = useSync(pairing, () => void connect(true));
+  const runningRef = useRef(sync.state.running);
+  useLayoutEffect(() => {
+    connectionRef.current = connection;
+    runningRef.current = sync.state.running;
+    startSync.current = sync.start;
+  }, [connection, sync.state.running, sync.start]);
+
+  const retry = useCallback(() => {
+    setConnection({ state: "checking" });
+    void connect(false);
+  }, [connect]);
 
   useEffect(() => {
     void connect(false);
     const sub = AppState.addEventListener("change", (s) => {
       if (s !== "active" || runningRef.current) return;
-      void connect(connectionRef.current.state === "online");
+      if (connectionRef.current.state === "online") void connect(true);
+      else retry();
     });
     return () => sub.remove();
-  }, [connect]);
+  }, [connect, retry]);
 
   if (connection.state === "online" && webUrl) {
     return (
@@ -114,19 +121,19 @@ export function Home({
         onRange={sync.setRange}
         onRescan={onRescan}
         onUnpair={() => confirmUnpair(pairing, onUnpair)}
-        onLost={() => void connect(false)}
+        onLost={retry}
         onExpired={async () => {
           try {
             setWebUrl(await webLink(pairing));
           } catch {
-            void connect(false);
+            retry();
           }
         }}
       />
     );
   }
 
-  return <Status connection={connection} pairing={pairing} onRetry={() => connect(false)} onRescan={onRescan} />;
+  return <Status connection={connection} pairing={pairing} onRetry={retry} onRescan={onRescan} />;
 }
 
 function confirmUnpair(pairing: Pairing, onUnpair: () => void) {
@@ -161,20 +168,18 @@ function WebShell({
   /** The computer refused the page: the sign-in link expired before it was used. */
   onExpired(): void;
 }) {
-  const web = useRef<PageView>(null);
+  const web = useRef<WebView<object>>(null);
   const system = useColorScheme();
   const [dark, setDark] = useState(system === "dark");
   const [loaded, setLoaded] = useState(false);
   const canGoBack = useRef(false);
   const retried = useRef(false);
-  const stateRef = useRef(state);
-  stateRef.current = state;
-  const json = JSON.stringify(state);
+  const script = stateScript(state);
 
   // Every change goes to the page whole; it's small, and the page then never has to catch up.
   useEffect(() => {
-    web.current?.injectJavaScript(stateScript(stateRef.current));
-  }, [json]);
+    web.current?.injectJavaScript(script);
+  }, [script]);
 
   // Android's back button walks back through the web app (closing a photo, the library…) before leaving.
   useEffect(() => {
@@ -190,7 +195,7 @@ function WebShell({
     const msg = parseWebMessage(e.nativeEvent.data);
     switch (msg?.type) {
       case "ready":
-        web.current?.injectJavaScript(stateScript(stateRef.current));
+        web.current?.injectJavaScript(script);
         break;
       case "sync":
         onSync();
@@ -309,8 +314,8 @@ function Status({
         </Text>
         {!unpaired ? (
           <Text style={s.help}>
-            {connection.reason} If it's awake, check the phone is on the same wifi and that Accept phones on this
-            network is ticked in Photomap's Library → Phone sync.
+            {connection.reason} If it&apos;s awake, check the phone is on the same wifi and that Accept phones on this
+            network is ticked in Photomap&apos;s Library → Phone sync.
           </Text>
         ) : null}
       </View>

@@ -1,5 +1,5 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { check } from "./api";
 import type { SyncNotice } from "./bridge";
 import { listSince, requestLibraryAccess } from "./library";
@@ -45,17 +45,19 @@ export function useSync(pairing: Pairing, onStopped: (result: SyncResult) => voi
     finishedAt: null,
   });
   const latest = useRef(state);
-  latest.current = state;
   const abort = useRef<AbortController | null>(null);
   /** When the last run ended, kept outside state so a start right after it already sees it. */
   const finished = useRef<number | null>(null);
   const loaded = useRef<Promise<void> | null>(null);
   const stopped = useRef(onStopped);
-  stopped.current = onStopped;
+  useLayoutEffect(() => {
+    latest.current = state;
+    stopped.current = onStopped;
+  }, [state, onStopped]);
 
-  if (!loaded.current) {
-    loaded.current = loadSyncRange().then((range) => setState((s) => ({ ...s, range })));
-  }
+  useEffect(() => {
+    loaded.current ??= loadSyncRange().then((range) => setState((s) => ({ ...s, range })));
+  }, []);
 
   const update = (patch: Partial<SyncState>) => setState((s) => ({ ...s, ...patch }));
 
