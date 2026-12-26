@@ -25,6 +25,7 @@ import { applyTweaks, toneMaps, type ToneMaps } from "../edits/tweaks";
 import { autoTweaks } from "../edits/auto";
 import { PRESETS, presetTweaks } from "../edits/presets";
 import { useBackToClose } from "./history";
+import { confirmAction } from "./Confirm";
 
 export interface EditablePhoto {
   id: number;
@@ -389,8 +390,16 @@ export function Editor({ photo, onDone }: EditorProps) {
   /** false when the editor stays open. */
   const discard = useCallback(() => {
     if (busy) return false;
-    if (dirty && !confirm("Discard your changes?\n\nThe photo stays as it was before you started editing."))
+    if (dirty) {
+      // It stays open while the question is.
+      void confirmAction({
+        title: "Discard your changes?",
+        text: "The photo stays as it was before you started editing.",
+        action: "Discard",
+        danger: true,
+      }).then((ok) => ok && onDone(null));
       return false;
+    }
     onDone(null);
     return true;
   }, [busy, dirty, onDone]);

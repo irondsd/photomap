@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { nf } from "./data";
+import { confirmAction } from "./Confirm";
 
 interface SyncStatus {
   enabled: boolean;
@@ -189,9 +190,14 @@ export function useSyncStatus(onReceived: () => void) {
 export function SyncSection({ sync }: { sync: ReturnType<typeof useSyncStatus> }) {
   const { status, error, setStatus, act } = sync;
   const [network, setNetwork] = useState<"local" | "tailscale">("local");
-  const reset = () => {
-    if (!confirm("Unpair every phone? Each one will need to scan the new code before it can sync again.")) return;
-    void act("/api/sync/reset");
+  const reset = async () => {
+    const ok = await confirmAction({
+      title: "Unpair every phone?",
+      text: "Each one will need to scan the new code before it can sync again.",
+      action: "Unpair all",
+      danger: true,
+    });
+    if (ok) void act("/api/sync/reset");
   };
 
   if (!status) return <p className={error ? "error" : "dim"}>{error ?? "Loading phone sync settings…"}</p>;

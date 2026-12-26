@@ -80,7 +80,7 @@ The header switches between two views, **Map** and **Gallery**; the app reopens 
   - Bars are stacked: orange is geotagged, grey has no location.
   - **Map area only** counts just the photos inside the visible map.
 - **Sidebar:** photos in the visible map area (newest first), plus a **No location** tab for photos without GPS. Hovering a thumbnail pings its spot on the map and its time on the timeline.
-- **Viewer:** ← → to move, **i** for info, **Esc** to close. "Show on map" flies to the photo, and "Show in Finder" reveals the file. **⋯ → Delete** moves the photo to the Trash.
+- **Viewer:** ← → to move, **i** for info, **Esc** to close. "Show on map" flies to the photo, and "Show in Finder" reveals the file. **⋯ → Delete** moves the photo to the Trash. The pencils next to the date and location change them, and **Reset** goes back to what the file says. On a phone, swipe sideways to slide between photos, up for info and down to close.
 - **Editing:** **Edit** (or **e**) in the viewer opens the editor. **Crop** has free and 16:9 / 4:3 / 1:1 crops (click a ratio again for portrait), a straighten dial and 90° turns; **Tweaks** has HDR, brightness, contrast, highlights, shadows, black point, saturation, warmth, tint, pop and vignette. **Save** keeps the edits in the index and leaves the file alone (thumbnails and the viewer show the edited version; **⋯ → Revert to original** undoes it). **Save as copy** writes `<name>-edited.<ext>` next to the original, with its metadata. **⋯ → Write edits into file** replaces the original's pixels for good (JPEG, PNG, WebP and TIFF only; HEIC and RAW edits can be saved as a JPEG copy).
 - The map position and time selection live in the URL, so you can bookmark a view.
 

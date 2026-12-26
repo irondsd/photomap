@@ -5,6 +5,7 @@ import { buildLayout, firstVisible, galleryOrder, groupAt, HEADER_H, rowHeightFo
 import { BulkDateDialog } from "./BulkDate";
 import { BulkLocationDialog } from "./BulkLocation";
 import { Icon } from "./Icons";
+import { confirmAction } from "./Confirm";
 import { SelectionBar, type SelectionAction } from "./SelectionBar";
 
 // Room on the left for the day headers' select-all checks.
@@ -360,13 +361,14 @@ export function Gallery({
 
   const resetSelected = async () => {
     const n = manualIds.length;
-    if (
-      !confirm(
-        `Undo the location you set on ${nf.format(n)} photo${n === 1 ? "" : "s"}?\n\nEach goes back to the location stored in its file, or to no location if the file has none.`,
-      )
-    )
-      return;
+    const ok = await confirmAction({
+      title: `Reset the location of ${nf.format(n)} photo${n === 1 ? "" : "s"}?`,
+      text: `${n === 1 ? "It goes" : "Each goes"} back to the location stored in its file, or to no location if the file has none. The location you set is lost.`,
+      action: n === 1 ? "Reset location" : "Reset locations",
+    });
+    if (!ok) return;
     setBusy(true);
+    setAlbumError("");
     try {
       const r = await fetch(photoUrl("/api/locations/reset"), {
         method: "POST",
@@ -377,7 +379,7 @@ export function Gallery({
       clear();
       onLocationsChanged();
     } catch (err) {
-      alert((err as Error).message);
+      setAlbumError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -385,13 +387,14 @@ export function Gallery({
 
   const resetSelectedDates = async () => {
     const n = manualDateIds.length;
-    if (
-      !confirm(
-        `Undo the date you set on ${nf.format(n)} photo${n === 1 ? "" : "s"}?\n\nEach goes back to the date stored in its file, or worked out from the files around it.`,
-      )
-    )
-      return;
+    const ok = await confirmAction({
+      title: `Reset the date of ${nf.format(n)} photo${n === 1 ? "" : "s"}?`,
+      text: `${n === 1 ? "It goes" : "Each goes"} back to the date stored in its file, or worked out from the files around it. The date you set is lost.`,
+      action: n === 1 ? "Reset date" : "Reset dates",
+    });
+    if (!ok) return;
     setBusy(true);
+    setAlbumError("");
     try {
       const r = await fetch(photoUrl("/api/dates/reset"), {
         method: "POST",
@@ -402,7 +405,7 @@ export function Gallery({
       clear();
       onLocationsChanged();
     } catch (err) {
-      alert((err as Error).message);
+      setAlbumError((err as Error).message);
     } finally {
       setBusy(false);
     }

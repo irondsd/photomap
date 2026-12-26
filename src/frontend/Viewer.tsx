@@ -22,6 +22,7 @@ import { MiniMap } from "./MiniMap";
 import type { LatLon } from "./coords";
 import { useZoom } from "./zoom";
 import { SLIDE_GAP, useSlide } from "./slide";
+import { confirmAction } from "./Confirm";
 import { useBackToClose } from "./history";
 import { albumRequest } from "./AlbumViews";
 import { Icon, IconButton } from "./Icons";
@@ -86,8 +87,12 @@ interface ViewerProps {
   onChangePrivacy(ids: number[], makePrivate: boolean): Promise<void>;
 }
 
-async function sendEdits(url: string, method: string): Promise<PhotoDetail> {
-  const r = await fetch(url, { method });
+async function sendEdits(url: string, method: string, edits?: Edits): Promise<PhotoDetail> {
+  const r = await fetch(url, {
+    method,
+    headers: edits ? { "content-type": "application/json" } : undefined,
+    body: edits ? JSON.stringify({ edits }) : undefined,
+  });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error ?? "Something went wrong");
   return j;
@@ -234,6 +239,28 @@ function PhotoSlide({
   );
 }
 
+function SetByYou({ what, disabled, onReset }: { what: string; disabled: boolean; onReset(): void }) {
+  return (
+    <div className="dim small">
+      Set by you ·{" "}
+      <button
+        type="button"
+        className="text-btn"
+        disabled={disabled}
+        onClick={onReset}
+        title={`Go back to the ${what} stored in the file`}
+      >
+        Reset
+      </button>
+    </div>
+  );
+}
+
+interface Notice {
+  text: string;
+  undo?: () => Promise<void>;
+}
+
 export function Viewer({
   points,
   ids,
@@ -276,7 +303,10 @@ export function Viewer({
   const [people, setPeople] = useState<{ id: number; people: PhotoPerson[] } | null>(null);
   const [pendingStar, setPendingStar] = useState<{ id: number; favorite: boolean } | null>(null);
   const favorite = pendingStar?.id === id ? pendingStar.favorite : favorites.has(id);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setShownNotice] = useState<(Notice & { key: number }) | null>(null);
+  const noticeKey = useRef(0);
+  const setNotice = (n: string | Notice | null) =>
+    setShownNotice(n ? { ...(typeof n === "string" ? { text: n } : n), key: ++noticeKey.current } : null);
   const [working, setWorking] = useState(false);
   const hint = useMemo(() => (editing && i != null ? nearestTagged(points, i) : null), [editing, points, i]);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -432,11 +462,27 @@ export function Viewer({
     setEditing(false);
     onLocationChange();
   };
+  const showError = (err: unknown) => setNotice((err as Error).message);
+  /** For changes that are easy to take back: done at once, with Undo in the notice instead of a question first. */
+  const withUndo = async (text: string, change: () => Promise<void>, undo: () => Promise<void>) => {
+    setWorking(true);
+    try {
+      await change();
+      setNotice({ text, undo });
+    } catch (err) {
+      showError(err);
+    } finally {
+      setWorking(false);
+    }
+  };
   const resetLocation = () => {
-    const ok = confirm(
-      "Undo the location you set?\n\nThe photo goes back to the location stored in its file, or to no location if the file has none.",
+    if (d?.lat == null || d.lon == null) return;
+    const before = { lat: d.lat, lon: d.lon };
+    void withUndo(
+      "Location reset to what the file says.",
+      () => saveLocation(null),
+      () => saveLocation(before),
     );
-    if (ok) saveLocation(null).catch((err) => alert(err.message));
   };
   const saveDate = async (v: DateInput | null) => {
     const updated = await sendDate(photoUrl(`/api/photos/${id}/date`), v);
@@ -445,10 +491,13 @@ export function Viewer({
     onLocationChange();
   };
   const resetDate = () => {
-    const ok = confirm(
-      "Undo the date you set?\n\nThe photo goes back to the date stored in its file, or worked out from the files around it.",
+    const before = d && dateInputOf(d);
+    if (!before) return;
+    void withUndo(
+      "Date reset to what the file says.",
+      () => saveDate(null),
+      () => saveDate(before),
     );
-    if (ok) saveDate(null).catch((err) => alert(err.message));
   };
   // The menu closes on a click anywhere else.
   useEffect(() => {
@@ -480,35 +529,35 @@ export function Viewer({
       setNotice(`Saved a copy as ${r.name}.`);
     }
   };
-  const revertEdits = async () => {
+  const revertEdits = () => {
+    const before = d?.edits;
+    menuButton.current?.focus();
     setMenu(false);
-    if (!confirm("Revert to the original?\n\nYour edits to this photo are removed. The file was never changed."))
-      return;
-    setWorking(true);
-    try {
-      editsChanged(await sendEdits(photoUrl(`/api/photos/${id}/edits`), "DELETE"));
-      setNotice("Reverted to the original.");
-    } catch (err) {
-      alert((err as Error).message);
-    } finally {
-      setWorking(false);
-    }
+    if (!before) return;
+    const url = photoUrl(`/api/photos/${id}/edits`);
+    void withUndo(
+      "Reverted to the original.",
+      async () => editsChanged(await sendEdits(url, "DELETE")),
+      async () => editsChanged(await sendEdits(url, "PUT", before)),
+    );
   };
   const writeEdits = async () => {
+    menuButton.current?.focus();
     setMenu(false);
-    if (
-      !d ||
-      !confirm(
-        `Write the edits into ${d.name}?\n\nThe file is replaced with the edited version and its original pixels are gone for good. This can't be undone.`,
-      )
-    )
-      return;
+    if (!d) return;
+    const ok = await confirmAction({
+      title: "Write edits into the file?",
+      text: `${d.name} is replaced with the edited version. Its original pixels are gone for good, and this can't be undone.`,
+      action: "Write into file",
+      danger: true,
+    });
+    if (!ok) return;
     setWorking(true);
     try {
       editsChanged(await sendEdits(photoUrl(`/api/photos/${id}/edits/apply`), "POST"));
       setNotice(`Edits written into ${d.name}.`);
     } catch (err) {
-      alert((err as Error).message);
+      showError(err);
     } finally {
       setWorking(false);
     }
@@ -517,13 +566,14 @@ export function Viewer({
   const deletePhoto = async () => {
     menuButton.current?.focus();
     setMenu(false);
-    if (
-      !d ||
-      !confirm(
-        `Move ${d.name} to the Trash?\n\nIt's removed from Photomap too, along with its edits and any date or location you set here.`,
-      )
-    )
-      return;
+    if (!d) return;
+    const ok = await confirmAction({
+      title: `Delete this ${isVideo ? "video" : "photo"}?`,
+      text: `${d.name} moves to the Trash. It's removed from Photomap too, along with its edits and any date or location you set here.`,
+      action: "Move to Trash",
+      danger: true,
+    });
+    if (!ok) return;
     setWorking(true);
     try {
       const r = await fetch(photoUrl(`/api/photos/${id}`), { method: "DELETE" });
@@ -531,7 +581,7 @@ export function Viewer({
       if (!r.ok) throw new Error(j.error ?? "Couldn't delete the photo");
       onDeleted(id);
     } catch (err) {
-      alert((err as Error).message);
+      showError(err);
     } finally {
       setWorking(false);
     }
@@ -681,8 +731,25 @@ export function Viewer({
           </div>
         </div>
         {notice && (
-          <div className="viewer-notice" role="status" onAnimationEnd={() => setNotice(null)} key={notice}>
-            {notice}
+          <div
+            className={`viewer-notice ${notice.undo ? "has-undo" : ""}`}
+            role="status"
+            onAnimationEnd={() => setNotice(null)}
+            key={notice.key}
+          >
+            {notice.text}
+            {notice.undo && (
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => {
+                  setNotice(null);
+                  notice.undo!().catch(showError);
+                }}
+              >
+                Undo
+              </button>
+            )}
           </div>
         )}
         {index > 0 && (
@@ -724,28 +791,26 @@ export function Viewer({
                 </section>
               ) : (
                 <section>
-                  <h3>{d.taken_local != null ? formatTaken(d.taken_local, d.time_source) : "Unknown date"}</h3>
+                  <div className="viewer-heading">
+                    <h3>{d.taken_local != null ? formatTaken(d.taken_local, d.time_source) : "Unknown date"}</h3>
+                    {dateInputOf(d) && (
+                      <IconButton name="edit" label="Change date" onClick={() => setEditingDate(true)} />
+                    )}
+                  </div>
                   <div className="dim">
                     {formatOffset(d.tz_offset)}
-                    {d.time_source && MANUAL_DATE.has(d.time_source) && <div className="small">Set by you</div>}
+                    {d.time_source && MANUAL_DATE.has(d.time_source) && (
+                      <SetByYou what="date" disabled={working} onReset={resetDate} />
+                    )}
                     {d.time_source && TIME_SOURCE_NOTE[d.time_source] && (
                       <div className="note">{TIME_SOURCE_NOTE[d.time_source]}</div>
                     )}
                   </div>
-                  <div className="row">
+                  {!dateInputOf(d) && (
                     <button className="btn btn-small" onClick={() => setEditingDate(true)}>
-                      {dateInputOf(d) ? "Change date" : "Add date"}
+                      Add date
                     </button>
-                    {d.time_source && MANUAL_DATE.has(d.time_source) && (
-                      <button
-                        className="btn btn-small"
-                        onClick={resetDate}
-                        title="Go back to the date stored in the file"
-                      >
-                        Reset
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </section>
               )}
 
@@ -761,10 +826,13 @@ export function Viewer({
                 </section>
               ) : d.lat != null && d.lon != null ? (
                 <section>
-                  <h4>Location</h4>
+                  <div className="viewer-heading">
+                    <h4>Location</h4>
+                    <IconButton name="edit" label="Change location" onClick={() => setEditing(true)} />
+                  </div>
                   <MiniMap lat={d.lat} lon={d.lon} />
                   <div>{d.country ?? "Unknown country"}</div>
-                  {d.gps_source === "manual" && <div className="dim small">Set by you</div>}
+                  {d.gps_source === "manual" && <SetByYou what="location" disabled={working} onReset={resetLocation} />}
                   {d.gps_source && GPS_SOURCE_NOTE[d.gps_source] && (
                     <div className="note">{GPS_SOURCE_NOTE[d.gps_source]}</div>
                   )}
@@ -786,18 +854,6 @@ export function Viewer({
                     >
                       Open in Google Maps
                     </a>
-                    <button className="btn btn-small" onClick={() => setEditing(true)}>
-                      Change
-                    </button>
-                    {d.gps_source === "manual" && (
-                      <button
-                        className="btn btn-small"
-                        onClick={resetLocation}
-                        title="Go back to the location stored in the file"
-                      >
-                        Reset
-                      </button>
-                    )}
                   </div>
                 </section>
               ) : (

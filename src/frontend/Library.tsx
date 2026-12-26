@@ -4,6 +4,7 @@ import { SyncSection, useSyncStatus } from "./Sync";
 import { PhoneSyncPanel } from "./PhoneSync";
 import { inPhoneApp } from "./phoneApp";
 import { useBackToClose } from "./history";
+import { confirmAction } from "./Confirm";
 
 export interface Stats {
   total: number;
@@ -187,6 +188,7 @@ function LibraryFolders({
 }) {
   const [roots, setRoots] = useState<Root[]>([]);
   const [editingRoot, setEditingRoot] = useState<number | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const reload = () =>
     api<Root[]>("/api/roots")
       .then(setRoots)
@@ -196,12 +198,18 @@ function LibraryFolders({
   }, [scan?.running, version]);
 
   const remove = async (r: Root) => {
-    if (!confirm(`Remove ${r.path} from the index?\n\nYour files are not touched; only the index entries are removed.`))
-      return;
+    const ok = await confirmAction({
+      title: "Remove this folder?",
+      text: `${r.path} is removed from the index. Your files are not touched.`,
+      action: "Remove folder",
+      danger: true,
+    });
+    if (!ok) return;
+    setRemoveError(null);
     try {
       await api(`/api/roots/${r.id}`, { method: "DELETE" });
     } catch (err) {
-      alert((err as Error).message);
+      setRemoveError((err as Error).message);
     }
     reload();
     onChanged();
@@ -254,6 +262,11 @@ function LibraryFolders({
           </li>
         ))}
       </ul>
+      {removeError && (
+        <p className="error" role="alert">
+          {removeError}
+        </p>
+      )}
       <AddFolder
         onAdded={() => {
           reload();
