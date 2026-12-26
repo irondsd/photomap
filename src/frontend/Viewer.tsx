@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type SyntheticEvent } from "react";
 import {
   formatBytes,
   formatDate,
@@ -21,6 +21,7 @@ import { LocationPicker } from "./LocationPicker";
 import { MiniMap } from "./MiniMap";
 import type { LatLon } from "./coords";
 import { useZoom } from "./zoom";
+import { SLIDE_GAP, useSlide } from "./slide";
 import { useBackToClose } from "./history";
 import { albumRequest } from "./AlbumViews";
 import { Icon, IconButton } from "./Icons";
@@ -158,6 +159,81 @@ function formatDuration(s: number) {
   return `${m}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 }
 
+/** One photo or video on the strip. The neighbours are laid out too, so they're loaded before they slide in. */
+function PhotoSlide({
+  step,
+  settled,
+  isVideo,
+  small,
+  large,
+  original,
+  name,
+  imgRef,
+  animate,
+  style,
+  onLoad,
+}: {
+  /** 0 for the photo being viewed, ±1 for its neighbours. */
+  step: number;
+  /** False while the photo being viewed is still sliding in. */
+  settled: boolean;
+  isVideo: boolean;
+  small: string;
+  large: string;
+  original: string;
+  name: string;
+  imgRef: RefObject<HTMLImageElement | null>;
+  animate: boolean;
+  style: CSSProperties | undefined;
+  onLoad(e: SyntheticEvent<HTMLImageElement>): void;
+}) {
+  const current = step === 0;
+  const [loaded, setLoaded] = useState(false);
+  const [playable, setPlayable] = useState(false);
+  const showVideo = isVideo && current && settled;
+  useEffect(() => {
+    if (!showVideo) setPlayable(false);
+  }, [showVideo]);
+  return (
+    <div
+      className={`viewer-slide ${current ? "is-current" : ""}`}
+      style={{ left: `calc(${step} * (100% + ${SLIDE_GAP}px))` }}
+      aria-hidden={!current}
+    >
+      <img src={small} alt="" className="viewer-media viewer-placeholder" aria-hidden />
+      {/* For a video, its poster: shown while it slides in, until the video has a frame of its own. */}
+      {!(showVideo && playable) && (
+        <img
+          ref={current && !isVideo ? imgRef : undefined}
+          src={large}
+          alt={current && !isVideo ? name : ""}
+          className={`viewer-media ${loaded ? "is-loaded" : ""} ${current && animate ? "is-animating" : ""}`}
+          style={current && !isVideo ? style : undefined}
+          fetchPriority={current ? "auto" : "low"}
+          draggable={false}
+          onLoad={(e) => {
+            setLoaded(true);
+            if (current && !isVideo) onLoad(e);
+            // Decoded ahead, so the first frame of a swipe doesn't have to wait for it.
+            else e.currentTarget.decode().catch(() => {});
+          }}
+        />
+      )}
+      {showVideo && (
+        <video
+          src={original}
+          poster={large}
+          controls
+          autoPlay
+          playsInline
+          className="viewer-media"
+          onLoadedData={() => setPlayable(true)}
+        />
+      )}
+    </div>
+  );
+}
+
 export function Viewer({
   points,
   ids,
@@ -184,10 +260,6 @@ export function Viewer({
   const isPrivate = i != null && points.isPrivate[i] === 1;
   const isVideo = i != null && points.kind[i] === 2;
   const [detail, setDetail] = useState<PhotoDetail | null>(null);
-  /** The photo whose large image has loaded. Keyed by id, not reset in an effect: after a wheel event React runs
-   * effects only after paint, and a cached neighbour can finish loading before a reset would land. */
-  const [loadedId, setLoadedId] = useState<number | null>(null);
-  const loaded = loadedId === id;
   /** On narrow screens the info panel is a sheet over the photo: it starts closed and isn't remembered. */
   const narrow = useMediaQuery(NARROW);
   const touch = useMediaQuery(TOUCH);
@@ -213,11 +285,11 @@ export function Viewer({
   const shown = d?.width && d.height ? (d.edits ? editedSize(d.width, d.height, d.edits) : [d.width, d.height]) : null;
   const pixels = d?.kind === "photo" && shown ? Math.max(...shown) : null;
   const stamp = thumbStamp(id);
-  const zoom = useZoom(stageRef, imgRef, pixels, !isVideo, id, (direction) => {
-    if (editingPhoto) return;
-    if (direction === "left" && index < ids.length - 1) onIndex(index + 1);
-    else if (direction === "right" && index > 0) onIndex(index - 1);
-    else if (direction === "up" && narrow) setShowInfo(true);
+  const { stripRef, slide, settled } = useSlide(stageRef, id, index > 0, index < ids.length - 1, (step) =>
+    onIndex(index + step),
+  );
+  const zoom = useZoom(stageRef, imgRef, pixels, !isVideo, id, slide, (direction) => {
+    if (direction === "up" && narrow) setShowInfo(true);
     else if (direction === "down") {
       if (narrow && showInfo) setShowInfo(false);
       else onClose();
@@ -271,12 +343,6 @@ export function Viewer({
       .then((r) => r.json())
       .then(setDetail)
       .catch(() => {});
-    // Warm the neighbours.
-    for (const k of [index + 1, index - 1]) {
-      const nid = ids[k];
-      const j = nid != null ? indexOf(nid) : undefined;
-      if (j != null && points.kind[j] !== 2) new Image().src = thumbnail(nid!, "l");
-    }
     return () => ac.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per photo, not when the list around it changes.
   }, [id, visibility]);
@@ -488,40 +554,30 @@ export function Viewer({
         onClick={(e) => e.target === e.currentTarget && !zoom.wasDrag() && onClose()}
         {...zoom.handlers}
       >
-        {isVideo ? (
-          <video
-            key={id}
-            src={photoUrl(`/original/${id}`)}
-            poster={thumbnail(id, "l")}
-            controls
-            autoPlay
-            playsInline
-            className="viewer-media"
-          />
-        ) : (
-          <>
-            <img
-              key={`s${id}`}
-              src={thumbnail(id, "s")}
-              alt=""
-              className="viewer-media viewer-placeholder"
-              aria-hidden
-            />
-            <img
-              key={`l${id}`}
-              ref={imgRef}
-              src={fullId === id ? fullSrc : thumbnail(id, "l")}
-              alt={d?.name ?? ""}
-              className={`viewer-media ${loaded ? "is-loaded" : ""} ${zoom.animate ? "is-animating" : ""}`}
-              style={zoom.imgProps.style}
-              draggable={false}
-              onLoad={(e) => {
-                setLoadedId(id);
-                zoom.imgProps.onLoad(e);
-              }}
-            />
-          </>
-        )}
+        <div className="viewer-strip" ref={stripRef}>
+          {[-1, 0, 1].map((step) => {
+            const sid = ids[index + step];
+            const j = sid != null ? indexOf(sid) : undefined;
+            if (sid == null || j == null) return null;
+            return (
+              // Keyed by photo: the neighbour that slides in is the same element, already loaded.
+              <PhotoSlide
+                key={sid}
+                step={step}
+                settled={settled}
+                isVideo={points.kind[j] === 2}
+                small={thumbnail(sid, "s")}
+                large={step === 0 && fullId === id ? fullSrc : thumbnail(sid, "l")}
+                original={photoUrl(`/original/${sid}`)}
+                name={d?.name ?? ""}
+                imgRef={imgRef}
+                animate={zoom.animate}
+                style={zoom.imgProps.style}
+                onLoad={zoom.imgProps.onLoad}
+              />
+            );
+          })}
+        </div>
         <div className="viewer-top">
           <span className="viewer-pos">
             {nf.format(index + 1)} / {nf.format(ids.length)}

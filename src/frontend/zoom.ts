@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -9,6 +10,7 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from "react";
+import type { Slide } from "./slide";
 
 /** Pan (px, from the centred position) and scale of the photo, about the image centre. */
 export interface View {
@@ -73,22 +75,21 @@ export function placement(v: View, base: Size, stage: Size, dpr: number) {
   return { w, h, left: snap((stage.w - w) / 2 + v.x), top: snap((stage.h - h) / 2 + v.y) };
 }
 
-export type SwipeDirection = "left" | "right" | "up" | "down";
+export type SwipeDirection = "up" | "down";
 
-/** A flick: far enough, quick enough, and mostly along one axis. */
+/** A vertical flick: far enough, quick enough, and mostly up or down. Sideways the photos slide instead. */
 export function swipeDirection(dx: number, dy: number, ms: number): SwipeDirection | null {
-  if (ms > 800) return null;
-  const ax = Math.abs(dx);
   const ay = Math.abs(dy);
-  if (ax >= 50 && ax > ay * 1.5) return dx < 0 ? "left" : "right";
-  if (ay >= 70 && ay > ax * 1.5) return dy < 0 ? "up" : "down";
-  return null;
+  if (ms > 800 || ay < 70 || ay <= Math.abs(dx) * 1.5) return null;
+  return dy < 0 ? "up" : "down";
 }
 
 const midpoint = (ps: Pt[]): Pt => ({
   x: ps.reduce((a, p) => a + p.x, 0) / ps.length,
   y: ps.reduce((a, p) => a + p.y, 0) / ps.length,
 });
+/** Touches this close to a video's bottom edge are for its controls. */
+const VIDEO_CONTROLS = 80;
 const spread = (ps: Pt[]) => (ps.length > 1 ? Math.hypot(ps[0]!.x - ps[1]!.x, ps[0]!.y - ps[1]!.y) : 0);
 
 /**
@@ -101,15 +102,19 @@ export function useZoom(
   pixels: number | null,
   enabled: boolean,
   photoKey: unknown,
-  /** A one-finger flick on the unzoomed image, for touch screens. */
-  onSwipe?: (direction: SwipeDirection) => void,
+  /** One finger on the unzoomed photo, for touch screens: sideways slides the photos, up and down is a flick. */
+  slide: Slide,
+  onSwipe: (direction: SwipeDirection) => void,
 ) {
   const [view, setView] = useState<View>(IDENTITY);
-  const [animate, setAnimate] = useState(false);
+  /** The photo whose last change of view is animated: a photo sliding in must not inherit it. */
+  const [animatedKey, setAnimatedKey] = useState<unknown>(null);
+  const keyRef = useRef(photoKey);
+  keyRef.current = photoKey;
+  const setAnimate = useCallback((on: boolean) => setAnimatedKey(on ? keyRef.current : null), []);
   const [panning, setPanning] = useState(false);
   /** The shown image's own size, once loaded, and the stage's: both needed to lay the image out. */
-  // Kept with the photo it belongs to rather than cleared in an effect: after a wheel event React runs
-  // effects only after paint, and a cached neighbour can load before a clear would land, wiping its size.
+  // Kept with the photo it belongs to rather than cleared in an effect, which could wipe the new photo's size.
   const [loadedSize, setLoadedSize] = useState<{ key: unknown; size: Size } | null>(null);
   const natural = loadedSize && loadedSize.key === photoKey ? loadedSize.size : null;
   const [stage, setStage] = useState<Size | null>(null);
@@ -122,15 +127,18 @@ export function useZoom(
   const base = natural && stage ? fitSize(natural, stage, pixels) : null;
   baseRef.current = base;
 
-  const apply = useCallback((next: (v: View, max: number) => View, anim = false) => {
-    const b = baseRef.current;
-    const st = stageSizeRef.current;
-    if (!b || !st) return;
-    const v = clampPan(next(viewRef.current, maxScale(pixelsRef.current, b)), b, st);
-    viewRef.current = v;
-    setAnimate(anim);
-    setView(v);
-  }, []);
+  const apply = useCallback(
+    (next: (v: View, max: number) => View, anim = false) => {
+      const b = baseRef.current;
+      const st = stageSizeRef.current;
+      if (!b || !st) return;
+      const v = clampPan(next(viewRef.current, maxScale(pixelsRef.current, b)), b, st);
+      viewRef.current = v;
+      setAnimate(anim);
+      setView(v);
+    },
+    [setAnimate],
+  );
 
   const zoomTo = useCallback(
     (s: number, p: Pt, anim = false) => apply((v, max) => zoomAt(v, clamp(s, 1, max), p), anim),
@@ -141,13 +149,14 @@ export function useZoom(
     viewRef.current = IDENTITY;
     setAnimate(true);
     setView(IDENTITY);
-  }, []);
+  }, [setAnimate]);
 
-  useEffect(() => {
+  // Before paint: a preloaded photo is laid out right away, and not with the last one's zoom.
+  useLayoutEffect(() => {
     viewRef.current = IDENTITY;
     setAnimate(false);
     setView(IDENTITY);
-  }, [photoKey]);
+  }, [photoKey, setAnimate]);
 
   /** Client coordinates → relative to the stage centre, where the unpanned image centre sits. */
   const toStage = (clientX: number, clientY: number): Pt => {
@@ -212,6 +221,8 @@ export function useZoom(
   const moved = useRef(false);
   /** Where a one-finger touch started, while it can still be a swipe. */
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
+  /** Where the finger was when the photos started to slide along with it. */
+  const slidingFrom = useRef<number | null>(null);
 
   const startGesture = () => {
     const ps = [...pointers.current.values()];
@@ -219,29 +230,52 @@ export function useZoom(
   };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
-    if (!enabled || (e.pointerType === "mouse" && e.button !== 0)) return;
+    const first = pointers.current.size === 0;
+    if (first) moved.current = false;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    // A video can be swiped, but not panned or zoomed.
+    if (!enabled && (e.pointerType === "mouse" || !first)) return;
+    const video = e.target instanceof HTMLVideoElement ? e.target : null;
     // Buttons and overlays on the stage keep their clicks.
-    if (e.target !== e.currentTarget && e.target !== imgRef.current) return;
-    if (pointers.current.size === 0) moved.current = false;
+    if (e.target !== e.currentTarget && e.target !== imgRef.current && !video) return;
+    if (video && e.clientY > video.getBoundingClientRect().bottom - VIDEO_CONTROLS) return;
+    if (slidingFrom.current != null) {
+      // A second finger: it's a pinch after all.
+      slidingFrom.current = null;
+      slide.cancel();
+    }
     swipe.current =
-      pointers.current.size === 0 && e.pointerType !== "mouse" && viewRef.current.s === 1
+      first && e.pointerType !== "mouse" && viewRef.current.s === 1
         ? { x: e.clientX, y: e.clientY, t: e.timeStamp }
         : null;
     pointers.current.set(e.pointerId, toStage(e.clientX, e.clientY));
     startGesture();
+    if (swipe.current && slide.grab()) {
+      slidingFrom.current = e.clientX;
+      moved.current = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
     const g = gesture.current;
     if (!g || !pointers.current.has(e.pointerId)) return;
+    if (slidingFrom.current != null) return slide.drag(e.clientX - slidingFrom.current, e.timeStamp);
     pointers.current.set(e.pointerId, toStage(e.clientX, e.clientY));
     const ps = [...pointers.current.values()];
     const mid = midpoint(ps);
     if (!moved.current) {
-      if (ps.length < 2 && Math.hypot(mid.x - g.mid.x, mid.y - g.mid.y) < 4) return;
+      const dx = mid.x - g.mid.x;
+      const dy = mid.y - g.mid.y;
+      // A finger is less steady than a mouse, and has to show which way it's going.
+      if (ps.length < 2 && Math.hypot(dx, dy) < (swipe.current ? 8 : 4)) return;
       // Capture only once it's a drag, so a plain click still lands on what was clicked.
       moved.current = true;
       for (const id of pointers.current.keys()) e.currentTarget.setPointerCapture(id);
+      if (swipe.current && Math.abs(dx) > Math.abs(dy)) {
+        slidingFrom.current = e.clientX;
+        return slide.drag(0, e.timeStamp);
+      }
       setPanning(true);
     }
     const dist = spread(ps);
@@ -261,8 +295,11 @@ export function useZoom(
     }
     setPanning(false);
     const start = swipe.current;
+    const from = slidingFrom.current;
     swipe.current = null;
-    if (!start || !onSwipe || e.type === "pointercancel" || viewRef.current.s !== 1) return;
+    slidingFrom.current = null;
+    if (from != null) return e.type === "pointercancel" ? slide.cancel() : slide.release(e.clientX - from, e.timeStamp);
+    if (!start || e.type === "pointercancel" || viewRef.current.s !== 1) return;
     const direction = swipeDirection(e.clientX - start.x, e.clientY - start.y, e.timeStamp - start.t);
     if (direction) onSwipe(direction);
   };
@@ -279,10 +316,15 @@ export function useZoom(
   /** Zoom by a factor about the stage centre, for the keyboard. */
   const zoomBy = (k: number) => zoomTo(viewRef.current.s * k, { x: 0, y: 0 }, true);
 
-  const onLoad = (e: SyntheticEvent<HTMLImageElement>) => {
-    const img = e.currentTarget;
+  const measure = (img: HTMLImageElement) =>
     setLoadedSize({ key: photoKey, size: { w: img.naturalWidth, h: img.naturalHeight } });
-  };
+  // A neighbour that slid in had loaded already, so there's no load event to wait for.
+  useLayoutEffect(() => {
+    const img = imgRef.current;
+    if (img?.complete && img.naturalWidth) measure(img);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per photo.
+  }, [photoKey]);
+  const onLoad = (e: SyntheticEvent<HTMLImageElement>) => measure(e.currentTarget);
 
   // Until the image has loaded the stylesheet centres it.
   const p = base && stage && placement(view, base, stage, devicePixelRatio);
@@ -301,7 +343,7 @@ export function useZoom(
 
   return {
     zoomed: view.s > 1,
-    animate,
+    animate: animatedKey === photoKey,
     panning,
     reset,
     zoomBy,
