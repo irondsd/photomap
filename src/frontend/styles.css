@@ -1523,34 +1523,56 @@ h4 {
   user-select: none;
   touch-action: none;
 }
+.scrubber-line {
+  position: absolute;
+  top: 12px;
+  right: 9px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--text);
+  opacity: 0.12;
+  pointer-events: none;
+}
 .scrubber-year {
   position: absolute;
-  right: 10px;
+  right: 20px;
   transform: translateY(-50%);
   font-size: 11px;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+/* The year at the top of the screen. */
+.scrubber-year.is-here {
+  color: var(--accent-text);
+  font-weight: 700;
+}
 .scrubber-dot {
   position: absolute;
-  right: 22px;
-  width: 3px;
-  height: 3px;
-  margin-top: -1.5px;
+  right: 8px;
+  width: 4px;
+  height: 4px;
+  margin-top: -2px;
   border-radius: 50%;
   background: var(--text-dim);
-  opacity: 0.5;
+  opacity: 0.55;
   pointer-events: none;
 }
 .scrubber-thumb {
   position: absolute;
   right: 4px;
-  width: 40px;
-  height: 2px;
-  margin-top: -1px;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 50%;
   background: var(--accent);
+  box-shadow: 0 0 0 3px var(--bg);
   pointer-events: none;
+  transition: scale 120ms;
+}
+.scrubber:is(:hover, :active) .scrubber-thumb {
+  scale: 1.2;
 }
 .scrubber-hover {
   position: absolute;
@@ -1564,9 +1586,12 @@ h4 {
   font-weight: 600;
   white-space: nowrap;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms;
 }
-.scrubber:not(:hover) .scrubber-hover {
-  display: none;
+.scrubber-hover.is-shown {
+  opacity: 1;
+  transition-duration: 80ms;
 }
 
 /* ------------------------------------------------------------ selection bar */
@@ -3229,18 +3254,25 @@ h4 {
   .scrubber {
     width: 40px;
   }
-  .scrubber-year {
+  .scrubber-line {
     right: 4px;
+  }
+  .scrubber-year {
+    right: 13px;
     font-size: 10px;
   }
   .scrubber-dot {
-    right: 14px;
+    right: 3px;
   }
   .scrubber-thumb {
-    width: 32px;
+    right: 0;
+    width: 10px;
+    height: 10px;
+    margin-top: -5px;
+    box-shadow: 0 0 0 2px var(--bg);
   }
   .scrubber-hover {
-    right: 40px;
+    right: 44px;
   }
   /* No gutter for the day checkbox: it joins the header while selecting. */
   .gheader .gcheck {

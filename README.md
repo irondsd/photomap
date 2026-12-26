@@ -69,7 +69,7 @@ The library is writable so the viewer can delete photos, write edits into files 
 
 The header switches between two views, **Map** and **Gallery**; the app reopens in the one you used last.
 
-- **Gallery:** every photo, newest first, grouped by day with the countries visited, in justified rows. The date rail on the right jumps through the years (click a year, or drag).
+- **Gallery:** every photo, newest first, grouped by day with the countries visited, in justified rows. Click or drag anywhere on the date rail on the right to jump to that point in time; it shows the month as you scroll.
   - **Selecting:** hover a photo and click its circle, Shift-click to extend a range, or use a day header's circle to select the whole day. Esc clears.
   - **Set location** places all selected photos at once, using the same map picker as single photos. **⋯ → Reset** puts back what the files say. **⋯** also has **Make private**, and **Remove from album** inside an album, when they apply.
 - **Map:** photos cluster by location, and each cluster shows its most recent photo and a count. Click a cluster to zoom into it. A cluster that can't be split any further (same spot) opens its photos. **Fit to photos** zooms to whatever the current filter matches.

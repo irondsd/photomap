@@ -642,14 +642,13 @@ export function Gallery({
 interface Mark {
   /** Position on the rail. */
   y: number;
-  /** Content offset of the group it marks. */
-  cy: number;
   label: string | null;
 }
 
-const SNAP_PX = 10;
+/** How long the month stays up after scrolling stops. */
+const BUBBLE_MS = 900;
 
-/** Google-Photos-style date rail: years labelled, months as dots, drag to jump. */
+/** Date rail: months as dots on a line, years beside it, and a handle to drag. It goes exactly where it's put. */
 function Scrubber({
   layout,
   height,
@@ -664,6 +663,7 @@ function Scrubber({
   const rail = useRef<HTMLDivElement>(null);
   const [hoverY, setHoverY] = useState<number | null>(null);
   const dragging = useRef(false);
+  const [scrolling, setScrolling] = useState(false);
   const PAD_Y = 12;
   const track = Math.max(1, height - PAD_Y * 2);
   const toTrack = (cy: number) => PAD_Y + (cy / layout.height) * track;
@@ -678,7 +678,7 @@ function Scrubber({
     for (const g of layout.groups) {
       const ty = PAD_Y + (g.y / layout.height) * track;
       if (Number.isNaN(g.t)) {
-        out.push({ y: ty, cy: g.y, label: "?" });
+        out.push({ y: ty, label: "?" });
         continue;
       }
       const year = formatYear(g.t);
@@ -688,15 +688,15 @@ function Scrubber({
         lastMonth = month;
         // Labels need room; a crowded year becomes a dot.
         if (ty - lastLabelY >= 18) {
-          out.push({ y: ty, cy: g.y, label: year });
+          out.push({ y: ty, label: year });
           lastLabelY = ty;
           lastDotY = ty;
           continue;
         }
       } else if (month === lastMonth) continue;
       lastMonth = month;
-      if (ty - lastDotY >= 6 && ty - lastLabelY >= 10) {
-        out.push({ y: ty, cy: g.y, label: null });
+      if (ty - lastDotY >= 6) {
+        out.push({ y: ty, label: null });
         lastDotY = ty;
       }
     }
@@ -704,15 +704,31 @@ function Scrubber({
   }, [layout, track]);
 
   const localY = (e: React.PointerEvent) => e.clientY - rail.current!.getBoundingClientRect().top;
-  // On or next to a year label means "that year": snap to its first day.
-  const target = (ty: number) => {
-    let best: Mark | null = null;
-    for (const m of marks)
-      if (m.label && Math.abs(m.y - ty) <= SNAP_PX && (!best || Math.abs(m.y - ty) < Math.abs(best.y - ty))) best = m;
-    return best ? best.cy : toContent(ty);
+  const seek = (ty: number) => onSeek(toContent(ty));
+
+  // The month shows while scrolling too, however it's done, but not for the position the gallery opens at.
+  const lastTop = useRef(scrollTop);
+  useEffect(() => {
+    if (lastTop.current === scrollTop) return;
+    lastTop.current = scrollTop;
+    setScrolling(true);
+    const timer = setTimeout(() => setScrolling(false), BUBBLE_MS);
+    return () => clearTimeout(timer);
+  }, [scrollTop]);
+
+  const thumbY = toTrack(scrollTop);
+  const here = layout.groups[groupAt(layout.groups, scrollTop)];
+  const hereLabel = !here ? null : Number.isNaN(here.t) ? "?" : formatYear(here.t);
+  const showBubble = hoverY != null || scrolling;
+  // Fades out where it was, instead of moving back to the handle first.
+  const bubble = useRef({ y: thumbY, label: "" });
+  if (showBubble) {
+    const y = hoverY ?? thumbY;
+    bubble.current = { y, label: labelAt(layout, hoverY != null ? toContent(hoverY) : scrollTop) ?? "" };
+  }
+  const stopDragging = () => {
+    dragging.current = false;
   };
-  const seek = (ty: number) => onSeek(target(ty));
-  const hoverLabel = hoverY != null ? labelAt(layout, target(hoverY)) : null;
 
   return (
     <div
@@ -728,27 +744,28 @@ function Scrubber({
         setHoverY(y);
         if (dragging.current) seek(y);
       }}
-      onPointerUp={(e) => {
-        dragging.current = false;
-        rail.current!.releasePointerCapture(e.pointerId);
-      }}
+      onPointerUp={stopDragging}
+      onPointerCancel={stopDragging}
       onPointerLeave={() => !dragging.current && setHoverY(null)}
     >
+      <span className="scrubber-line" />
       {marks.map((m, i) =>
         m.label ? (
-          <span key={i} className="scrubber-year" style={{ top: m.y }}>
+          <span key={i} className={`scrubber-year ${m.label === hereLabel ? "is-here" : ""}`} style={{ top: m.y }}>
             {m.label}
           </span>
         ) : (
           <span key={i} className="scrubber-dot" style={{ top: m.y }} />
         ),
       )}
-      <span className="scrubber-thumb" style={{ top: toTrack(scrollTop) }} />
-      {hoverY != null && hoverLabel && (
-        <span className="scrubber-hover" style={{ top: Math.min(Math.max(hoverY, 14), height - 14) }}>
-          {hoverLabel}
-        </span>
-      )}
+      <span className="scrubber-thumb" style={{ top: thumbY }} />
+      <span
+        className={`scrubber-hover ${showBubble && bubble.current.label ? "is-shown" : ""}`}
+        style={{ top: Math.min(Math.max(bubble.current.y, 14), height - 14) }}
+        aria-hidden
+      >
+        {bubble.current.label}
+      </span>
     </div>
   );
 }
