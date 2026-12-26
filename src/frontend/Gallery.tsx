@@ -5,6 +5,7 @@ import { buildLayout, firstVisible, galleryOrder, groupAt, HEADER_H, rowHeightFo
 import { BulkDateDialog } from "./BulkDate";
 import { BulkLocationDialog } from "./BulkLocation";
 import { Icon } from "./Icons";
+import { SelectionBar, type SelectionAction } from "./SelectionBar";
 
 // Room on the left for the day headers' select-all checks.
 const LEFT = 44;
@@ -407,6 +408,52 @@ export function Gallery({
     }
   };
 
+  const removeSelected = async () => {
+    setBusy(true);
+    setAlbumError("");
+    try {
+      await onRemoveFromAlbum!(visibleSelection);
+      clear();
+    } catch (err) {
+      setAlbumError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Only what applies to this selection. A count says when that's just some of the photos.
+  const moreActions: SelectionAction[] = [];
+  if (visibility === "all" && publicIds.length > 0)
+    moreActions.push({
+      icon: "lock",
+      label: privateIds.length ? `Make ${nf.format(publicIds.length)} private` : "Make private",
+      onClick: () => void changePrivacy(publicIds, true),
+    });
+  if (privateIds.length > 0)
+    moreActions.push({
+      icon: "lock",
+      label: publicIds.length ? `Remove ${nf.format(privateIds.length)} from Private` : "Remove from Private",
+      onClick: () => void changePrivacy(privateIds, false),
+    });
+  if (onRemoveFromAlbum && visibleSelection.length > 0)
+    moreActions.push({ icon: "album", label: "Remove from album", onClick: () => void removeSelected() });
+  const resetLabel = (n: number, what: string) =>
+    `Reset ${n < visibleSelection.length ? `${nf.format(n)} ` : ""}${what}${n === 1 ? "" : "s"}…`;
+  if (manualIds.length > 0)
+    moreActions.push({
+      icon: "revert",
+      label: resetLabel(manualIds.length, "location"),
+      title: "Go back to the locations stored in the files",
+      onClick: () => void resetSelected(),
+    });
+  if (manualDateIds.length > 0)
+    moreActions.push({
+      icon: "revert",
+      label: resetLabel(manualDateIds.length, "date"),
+      title: "Go back to the dates stored in the files",
+      onClick: () => void resetSelectedDates(),
+    });
+
   // ------------------------------------------------------------ render
   const items: React.ReactNode[] = [];
   if (layout) {
@@ -537,90 +584,23 @@ export function Gallery({
       )}
 
       {selecting && !coverPicker && (
-        <div className="selection-bar" role="toolbar" aria-label="Selection">
-          <button className="btn btn-ghost" onClick={clear} aria-label="Clear selection" title="Clear selection (Esc)">
-            ✕
-          </button>
-          <span className="selection-count">{nf.format(visibleSelection.length)} selected</span>
-          <button
-            className="btn btn-primary album-action"
-            disabled={!visibleSelection.length || busy}
-            onClick={() => onAddToAlbum(visibleSelection, clear)}
-          >
-            <Icon name="addAlbum" /> Add to album…
-          </button>
-          {visibility === "all" && publicIds.length > 0 && (
-            <button className="btn album-action" disabled={busy} onClick={() => void changePrivacy(publicIds, true)}>
-              <Icon name="lock" /> {privateIds.length ? `Make ${publicIds.length} private` : "Make private"}
-            </button>
-          )}
-          {privateIds.length > 0 && (
-            <button className="btn" disabled={busy} onClick={() => void changePrivacy(privateIds, false)}>
-              {publicIds.length ? `Remove ${privateIds.length} from Private` : "Remove from Private"}
-            </button>
-          )}
-          {onRemoveFromAlbum && (
-            <button
-              className="btn"
-              disabled={!visibleSelection.length || busy}
-              onClick={async () => {
-                setBusy(true);
-                setAlbumError("");
-                try {
-                  await onRemoveFromAlbum(visibleSelection);
-                  clear();
-                } catch (err) {
-                  setAlbumError((err as Error).message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              Remove from album
-            </button>
-          )}
-          <button
-            className="btn btn-primary"
-            disabled={!visibleSelection.length || busy}
-            onClick={() => setBulkOpen(true)}
-          >
-            Set location…
-          </button>
-          <button
-            className="btn btn-primary"
-            disabled={!visibleSelection.length || busy}
-            onClick={() => setBulkDateOpen(true)}
-          >
-            Set date…
-          </button>
-          {manualIds.length > 0 && (
-            <button
-              className="btn"
-              disabled={busy}
-              onClick={resetSelected}
-              title="Go back to the locations stored in the files"
-            >
-              Reset {manualIds.length < visibleSelection.length ? nf.format(manualIds.length) : ""} location
-              {manualIds.length === 1 ? "" : "s"}
-            </button>
-          )}
-          {manualDateIds.length > 0 && (
-            <button
-              className="btn"
-              disabled={busy}
-              onClick={resetSelectedDates}
-              title="Go back to the dates stored in the files"
-            >
-              Reset {manualDateIds.length < visibleSelection.length ? nf.format(manualDateIds.length) : ""} date
-              {manualDateIds.length === 1 ? "" : "s"}
-            </button>
-          )}
-          {albumError && (
-            <span className="error" role="alert">
-              {albumError}
-            </span>
-          )}
-        </div>
+        <SelectionBar
+          count={visibleSelection.length}
+          busy={busy}
+          error={albumError}
+          onClear={clear}
+          actions={[
+            {
+              icon: "addAlbum",
+              label: "Add to album",
+              short: "Album",
+              onClick: () => onAddToAlbum(visibleSelection, clear),
+            },
+            { icon: "pin", label: "Set location", short: "Location", onClick: () => setBulkOpen(true) },
+            { icon: "calendar", label: "Set date", short: "Date", onClick: () => setBulkDateOpen(true) },
+          ]}
+          more={moreActions}
+        />
       )}
 
       {bulkDateOpen && (

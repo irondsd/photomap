@@ -449,6 +449,8 @@ export function Viewer({
   };
 
   const deletePhoto = async () => {
+    menuButton.current?.focus();
+    setMenu(false);
     if (
       !d ||
       !confirm(
@@ -561,7 +563,7 @@ export function Viewer({
                 onClick={() => setMenu((m) => !m)}
               />
               {menu && (
-                <div className="menu viewer-action-menu" id="viewer-actions">
+                <div className="menu" id="viewer-actions">
                   <button
                     onClick={() => {
                       menuButton.current?.focus();
@@ -605,6 +607,15 @@ export function Viewer({
                       </button>
                     </>
                   )}
+                  <hr />
+                  <button
+                    className="menu-danger"
+                    onClick={deletePhoto}
+                    disabled={!d}
+                    title="Move the file to the Trash and remove it from Photomap"
+                  >
+                    <Icon name="trash" /> Delete…
+                  </button>
                 </div>
               )}
             </div>
@@ -827,17 +838,6 @@ export function Viewer({
                     {isPrivate ? "Download original" : d.edits ? "Open original file" : "Open original"}
                   </a>
                 </div>
-              </section>
-
-              <section>
-                <button
-                  className="btn btn-small btn-danger"
-                  onClick={deletePhoto}
-                  disabled={working}
-                  title="Move the file to the Trash and remove it from Photomap"
-                >
-                  Delete…
-                </button>
               </section>
             </>
           )}
