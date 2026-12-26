@@ -1,8 +1,10 @@
 import * as SecureStore from "expo-secure-store";
+import { changeExcluded } from "./folders";
 import type { Pairing } from "./pairing";
 
 const PAIRING = "pairing";
 const SYNC_FROM = "syncFrom";
+const EXCLUDED_FOLDERS = "excludedFolders";
 
 /** How far back a sync looks. The server skips what it already has, so a long range only costs a longer check. */
 export const SYNC_RANGES = [
@@ -37,4 +39,36 @@ export async function loadSyncRange(): Promise<SyncRangeId> {
 
 export async function saveSyncRange(id: SyncRangeId): Promise<void> {
   await SecureStore.setItemAsync(SYNC_FROM, id);
+}
+
+/** The latest choice of folders, including one still being saved: a sync that starts meanwhile waits for it. */
+let excluded: Promise<ReadonlySet<string>> | null = null;
+
+function keepExcluded(next: Promise<ReadonlySet<string>>) {
+  excluded = next;
+  next.catch(() => {
+    if (excluded === next) excluded = null;
+  });
+  return next;
+}
+
+/** Ids of the folders that don't sync. */
+export function loadExcludedFolders(): Promise<ReadonlySet<string>> {
+  return (
+    excluded ??
+    keepExcluded(
+      SecureStore.getItemAsync(EXCLUDED_FOLDERS).then((raw) => new Set(raw ? (JSON.parse(raw) as string[]) : [])),
+    )
+  );
+}
+
+/** Turns folders on or off for syncing, and gives the ids of all that are then off. */
+export function saveFoldersOn(ids: string[], on: boolean): Promise<ReadonlySet<string>> {
+  return keepExcluded(
+    loadExcludedFolders().then(async (current) => {
+      const next = changeExcluded(current, ids, on);
+      await SecureStore.setItemAsync(EXCLUDED_FOLDERS, JSON.stringify([...next]));
+      return next;
+    }),
+  );
 }

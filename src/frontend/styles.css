@@ -3207,6 +3207,95 @@ h4 {
 .phone-sync-pairing {
   justify-content: space-between;
 }
+.phone-folders-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  text-align: left;
+  cursor: pointer;
+}
+.phone-folders-row:hover,
+.phone-folders label:hover {
+  background: var(--panel-2);
+}
+.phone-folders-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.phone-folders-row > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.phone-folders-row .ui-icon {
+  color: var(--text-dim);
+}
+.phone-folders-none {
+  color: var(--danger);
+}
+.phone-folders-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -8px;
+}
+.phone-folders-head h3 {
+  font-size: 15px;
+}
+.phone-folders-head .btn {
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+.phone-folders-bar {
+  justify-content: space-between;
+}
+.phone-folders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.phone-folders li + li {
+  border-top: 1px solid var(--border);
+}
+.phone-folders label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+.phone-folders label[data-off] {
+  color: var(--text-dim);
+}
+.phone-folders label:has(input:disabled) {
+  cursor: default;
+}
+.phone-folders input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.phone-folder-name {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  overflow-wrap: anywhere;
+}
 .btn.danger {
   color: var(--danger);
 }

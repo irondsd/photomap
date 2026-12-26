@@ -63,6 +63,7 @@ const paths = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  forward: <path d="m9 5 7 7-7 7" />,
   back: <path d="m11 5-7 7 7 7M4 12h16" />,
   trash: <path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13m-8 4v5m4-5v5" />,
 };

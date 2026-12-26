@@ -22,6 +22,7 @@ import { requestNotifications, scheduler, type DailySchedule, type DailyStatus }
 import type { Pairing } from "./pairing";
 import { SYNC_RANGES } from "./settings";
 import { radius, useTheme, type Theme } from "./theme";
+import { useFolders } from "./useFolders";
 import { useSync } from "./useSync";
 
 // The typings default WebView's extra props to `undefined`, which TypeScript now intersects to `never`.
@@ -131,7 +132,8 @@ export function Home({
     [pairing],
   );
 
-  const sync = useSync(pairing, () => void connect(true));
+  const folders = useFolders();
+  const sync = useSync(pairing, () => void connect(true), folders.refresh);
   const runningRef = useRef(sync.state.running);
   useLayoutEffect(() => {
     connectionRef.current = connection;
@@ -164,6 +166,7 @@ export function Home({
           host: host(pairing.url),
           ranges: SYNC_RANGES.map(({ id, label }) => ({ id, label })),
           ...sync.state,
+          folders: folders.state,
           schedule,
           scheduleSaving,
           scheduleError,
@@ -172,6 +175,9 @@ export function Home({
         onSync={() => sync.start(false)}
         onStop={sync.stop}
         onRange={sync.setRange}
+        onFolders={(ids, on) => {
+          if (!sync.state.running) folders.setOn(ids, on);
+        }}
         onSchedule={saveSchedule}
         onRescan={onRescan}
         onUnpair={() => confirmUnpair(pairing, onUnpair)}
@@ -204,6 +210,7 @@ function WebShell({
   onSync,
   onStop,
   onRange,
+  onFolders,
   onSchedule,
   onRescan,
   onUnpair,
@@ -216,6 +223,7 @@ function WebShell({
   onSync(): void;
   onStop(): void;
   onRange(id: string): void;
+  onFolders(ids: string[], on: boolean): void;
   onSchedule(schedule: DailySchedule): void;
   onRescan(): void;
   onUnpair(): void;
@@ -261,6 +269,9 @@ function WebShell({
         break;
       case "range":
         onRange(msg.id);
+        break;
+      case "folders":
+        onFolders(msg.ids, msg.on);
         break;
       case "schedule":
         onSchedule(msg);

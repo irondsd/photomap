@@ -36,11 +36,14 @@ export type DailyStatus = {
   message: string | null;
 };
 
+export type PhoneFolder = { id: string; name: string; path: string; count: number; on: boolean };
+
 export type AppSyncState = {
   server: string;
   host: string;
   ranges: { id: string; label: string }[];
   range: string;
+  folders?: PhoneFolder[];
   running: boolean;
   auto: boolean;
   run: number;
@@ -59,6 +62,7 @@ export type AppCommand =
   | { type: "sync" }
   | { type: "stop" }
   | { type: "range"; id: string }
+  | { type: "folders"; ids: string[]; on: boolean }
   | ({ type: "schedule" } & DailySchedule)
   | { type: "settings" }
   | { type: "rescan" }
@@ -163,6 +167,24 @@ export function syncHeadline(s: AppSyncState): string {
   if (r.failed.length > 0) return `${plural(r.failed.length, "file")} didn't sync`;
   if (r.uploaded === 0) return "Up to date";
   return `${plural(r.uploaded, "file")} synced`;
+}
+
+/** What tells a folder from the others: its name, or its path when they share a name. */
+export function folderLabel(folder: PhoneFolder, folders: PhoneFolder[]): string {
+  const shared = folders.some((f) => f !== folder && f.name === folder.name);
+  return (shared && folder.path) || folder.name;
+}
+
+/** Which of the phone's folders sync, in a few words. */
+export function folderSummary(folders: PhoneFolder[]): string {
+  const on = folders.filter((f) => f.on);
+  const off = folders.filter((f) => !f.on);
+  const names = (some: PhoneFolder[]) => some.map((f) => folderLabel(f, folders)).join(" and ");
+  if (off.length === 0) return "All folders";
+  if (on.length === 0) return "No folders are on, so nothing will sync";
+  if (off.length <= 2) return `All except ${names(off)}`;
+  if (on.length <= 2) return `Only ${names(on)}`;
+  return `${on.length.toLocaleString()} of ${folders.length.toLocaleString()} folders`;
 }
 
 /** Whether the last run ended in something the user should look at. */

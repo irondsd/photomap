@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useBackToClose } from "./history";
 import { Icon } from "./Icons";
 import {
+  folderLabel,
+  folderSummary,
   formatBytes,
   plural,
   sendToApp,
@@ -11,6 +14,7 @@ import {
   type AppSyncState,
   type DailySchedule,
   type DailyStatus,
+  type PhoneFolder,
 } from "./phoneApp";
 
 /** How long a finished sync's toast stays up when there's nothing to look at. */
@@ -244,10 +248,88 @@ function DailyStatusLine({ status }: { status: DailyStatus }) {
   );
 }
 
+/** The phone's folders, each with a tick for whether it syncs. Ticks apply straight away. */
+function PhoneFolders({ folders, running, onBack }: { folders: PhoneFolder[]; running: boolean; onBack(): void }) {
+  const section = useRef<HTMLElement>(null);
+  useBackToClose(onBack);
+  // It takes the place of the sync settings, which may have been scrolled down.
+  useLayoutEffect(() => {
+    section.current?.closest(".library-panel")?.scrollTo(0, 0);
+  }, []);
+
+  const on = folders.filter((f) => f.on).length;
+  const all = on === folders.length;
+  return (
+    <section ref={section}>
+      <div className="phone-folders-head">
+        <button type="button" className="btn btn-ghost" onClick={onBack} aria-label="Back to Phone Sync" autoFocus>
+          <Icon name="back" />
+        </button>
+        <h3>Phone folders</h3>
+      </div>
+      <p className="dim small">
+        New folders on this phone sync too, until you turn them off here. Turning a folder off keeps what&apos;s already
+        in Photomap.
+      </p>
+      {running ? (
+        <div className="row phone-folders-bar">
+          <span className="small">Stop the sync to change folders.</span>
+          <button type="button" className="btn btn-small" onClick={() => sendToApp({ type: "stop" })}>
+            Stop syncing
+          </button>
+        </div>
+      ) : (
+        <div className="row phone-folders-bar">
+          <span className={on > 0 ? "dim small" : "phone-folders-none small"} role="status">
+            {on > 0 ? `${on.toLocaleString()} of ${folders.length.toLocaleString()} on` : "Nothing will sync"}
+          </span>
+          <button
+            type="button"
+            className="btn btn-small btn-ghost"
+            onClick={() => sendToApp({ type: "folders", ids: folders.map((f) => f.id), on: !all })}
+          >
+            {all ? "Turn all off" : "Turn all on"}
+          </button>
+        </div>
+      )}
+      <ul className="phone-folders">
+        {folders.map((f) => {
+          const label = folderLabel(f, folders);
+          return (
+            <li key={f.id}>
+              <label data-off={!f.on || undefined}>
+                <input
+                  type="checkbox"
+                  checked={f.on}
+                  disabled={running}
+                  onChange={(event) => sendToApp({ type: "folders", ids: [f.id], on: event.target.checked })}
+                />
+                <span className="phone-folder-name">
+                  <span>{f.name}</span>
+                  {label !== f.name && <span className="dim small">{label}</span>}
+                </span>
+                <span className="dim small">{f.count.toLocaleString()}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /** Library → Phone sync, inside the phone app: this phone's sync rather than the pairing code. */
-export function PhoneSyncPanel() {
+export function PhoneSyncPanel({ active }: { active: boolean }) {
   const state = usePhoneSync();
+  const [choosing, setChoosing] = useState(false);
   if (!state) return <p className="dim">Connecting to the app…</p>;
+
+  const { folders } = state;
+  // Not behind another tab, where it would take a press of Back that seems to do nothing.
+  if (active && choosing && folders?.length) {
+    return <PhoneFolders folders={folders} running={state.running} onBack={() => setChoosing(false)} />;
+  }
+  const noFolders = !!folders?.length && !folders.some((f) => f.on);
 
   const last = state.finishedAt && !state.running ? new Date(state.finishedAt).toLocaleString() : null;
   return (
@@ -287,12 +369,22 @@ export function PhoneSyncPanel() {
         only takes longer to check.
       </p>
 
+      {!!folders?.length && (
+        <button type="button" className="phone-folders-row" onClick={() => setChoosing(true)}>
+          <span>
+            <strong>Phone folders</strong>
+            <span className={noFolders ? "phone-folders-none small" : "dim small"}>{folderSummary(folders)}</span>
+          </span>
+          <Icon name="forward" />
+        </button>
+      )}
+
       {state.running ? (
         <button className="btn" onClick={() => sendToApp({ type: "stop" })}>
           Stop syncing
         </button>
       ) : (
-        <button className="btn btn-primary" onClick={() => sendToApp({ type: "sync" })}>
+        <button className="btn btn-primary" disabled={noFolders} onClick={() => sendToApp({ type: "sync" })}>
           Sync now
         </button>
       )}

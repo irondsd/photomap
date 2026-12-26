@@ -432,7 +432,7 @@ export function Library({
       />
     ),
     // Inside the phone app this is the phone's own sync; elsewhere, the pairing code and settings.
-    sync: inPhoneApp ? <PhoneSyncPanel /> : <SyncSection sync={sync} />,
+    sync: inPhoneApp ? <PhoneSyncPanel active={tab === "sync"} /> : <SyncSection sync={sync} />,
   };
 
   return (

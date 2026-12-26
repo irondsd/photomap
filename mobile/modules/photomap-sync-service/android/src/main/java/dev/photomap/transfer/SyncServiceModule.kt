@@ -55,6 +55,14 @@ class SyncServiceModule : Module() {
       DailySyncJob.finishing(run, retry)
     }.runOnQueue(Queues.MAIN)
 
+    AsyncFunction("listFolders") {
+      PhoneFolders.list(requireNotNull(runtime.reactContext))
+    }
+
+    AsyncFunction("foldersBetween") { from: Double, to: Double ->
+      PhoneFolders.between(requireNotNull(runtime.reactContext), from.toLong(), to.toLong())
+    }
+
     OnStartObserving("onDailySyncStopped") {
       DailySyncJob.onStopped = { run, outOfTime ->
         sendEvent("onDailySyncStopped", mapOf("run" to run, "outOfTime" to outOfTime))

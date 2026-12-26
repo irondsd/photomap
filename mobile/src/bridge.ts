@@ -2,6 +2,7 @@
 // The web app keeps a copy of these types in src/frontend/phoneApp.ts; keep the two in step.
 
 import type { DailySchedule, DailyStatus } from "./dailySync";
+import type { PhoneFolder } from "./folders";
 import type { SyncProgress, SyncResult } from "./sync";
 
 export const BRIDGE_VERSION = 1;
@@ -20,6 +21,8 @@ export type AppSyncState = {
   host: string;
   ranges: { id: string; label: string }[];
   range: string;
+  /** The phone's folders, fullest first, and whether each one syncs. Left out while the app can't read them. */
+  folders?: (PhoneFolder & { on: boolean })[];
   running: boolean;
   /** Whether the current or last run started by itself, on opening the app. */
   auto: boolean;
@@ -42,6 +45,8 @@ export type WebMessage =
   | { type: "sync" }
   | { type: "stop" }
   | { type: "range"; id: string }
+  /** Turns these folders on or off for syncing. */
+  | { type: "folders"; ids: string[]; on: boolean }
   | ({ type: "schedule" } & DailySchedule)
   | { type: "settings" }
   | { type: "rescan" }

@@ -39,7 +39,12 @@ export type SyncController = {
 };
 
 /** Runs syncs to the paired computer and keeps what the UI needs to show about them. */
-export function useSync(pairing: Pairing, onStopped: (result: SyncResult) => void): SyncController {
+export function useSync(
+  pairing: Pairing,
+  onStopped: (result: SyncResult) => void,
+  /** The app may read the library, which the first run asks for. */
+  onAccess: () => void,
+): SyncController {
   const [state, setState] = useState<SyncState>({
     range: "30d",
     running: false,
@@ -106,6 +111,7 @@ export function useSync(pairing: Pairing, onStopped: (result: SyncResult) => voi
           });
           return;
         }
+        onAccess();
         if (access === "limited" && !warning) update({ notice: { text: "You've allowed only some photos, so only those sync." } });
         if (controller.signal.aborted) return;
         await activateKeepAwakeAsync(KEEP_AWAKE).catch(() => {});
@@ -126,7 +132,7 @@ export function useSync(pairing: Pairing, onStopped: (result: SyncResult) => voi
         if (result?.stopped) stopped.current(result);
       }
     },
-    [pairing],
+    [pairing, onAccess],
   );
 
   const stop = useCallback(() => abort.current?.abort(), []);
