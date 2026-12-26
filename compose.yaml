@@ -13,6 +13,7 @@ services:
       # Phone sync: the container can't see the Mac's wifi address, so set it in .env,
       # e.g. PHOTOMAP_SYNC_URL=http://192.168.1.20:4748
       PHOTOMAP_SYNC_URL: ${PHOTOMAP_SYNC_URL:-}
+      PHOTOMAP_SYNC_TAILSCALE_URL: ${PHOTOMAP_SYNC_TAILSCALE_URL:-}
       # The default sync folder; another can be picked in Library → Phone sync, inside PHOTOMAP_SYNC_ROOT.
       PHOTOMAP_SYNC_DIR: "${PHOTOMAP_SYNC_DIR:-${HOME}/Pictures/Photomap Sync}"
       # So ~ in folder paths typed into the app means the Mac's home folder, not the container's.
