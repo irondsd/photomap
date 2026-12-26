@@ -88,6 +88,8 @@ const midpoint = (ps: Pt[]): Pt => ({
   x: ps.reduce((a, p) => a + p.x, 0) / ps.length,
   y: ps.reduce((a, p) => a + p.y, 0) / ps.length,
 });
+/** How far a finger moves before it's a swipe. */
+const SWIPE_SLOP = 8;
 /** Touches this close to a video's bottom edge are for its controls. */
 const VIDEO_CONTROLS = 80;
 const spread = (ps: Pt[]) => (ps.length > 1 ? Math.hypot(ps[0]!.x - ps[1]!.x, ps[0]!.y - ps[1]!.y) : 0);
@@ -105,6 +107,8 @@ export function useZoom(
   /** One finger on the unzoomed photo, for touch screens: sideways slides the photos, up and down is a flick. */
   slide: Slide,
   onSwipe: (direction: SwipeDirection) => void,
+  /** Height at the bottom of the stage the unzoomed photo stays clear of. */
+  inset = 0,
 ) {
   const [view, setView] = useState<View>(IDENTITY);
   /** The photo whose last change of view is animated: a photo sliding in must not inherit it. */
@@ -117,7 +121,10 @@ export function useZoom(
   // Kept with the photo it belongs to rather than cleared in an effect, which could wipe the new photo's size.
   const [loadedSize, setLoadedSize] = useState<{ key: unknown; size: Size } | null>(null);
   const natural = loadedSize && loadedSize.key === photoKey ? loadedSize.size : null;
-  const [stage, setStage] = useState<Size | null>(null);
+  const [stageSize, setStage] = useState<Size | null>(null);
+  const stage = stageSize && { w: stageSize.w, h: Math.max(1, stageSize.h - inset) };
+  const insetRef = useRef(inset);
+  insetRef.current = inset;
   const viewRef = useRef(view);
   const baseRef = useRef<Size | null>(null);
   const stageSizeRef = useRef<Size | null>(null);
@@ -161,7 +168,7 @@ export function useZoom(
   /** Client coordinates → relative to the stage centre, where the unpanned image centre sits. */
   const toStage = (clientX: number, clientY: number): Pt => {
     const r = stageRef.current!.getBoundingClientRect();
-    return { x: clientX - r.left - r.width / 2, y: clientY - r.top - r.height / 2 };
+    return { x: clientX - r.left - r.width / 2, y: clientY - r.top - (r.height - insetRef.current) / 2 };
   };
 
   // The image shrinks or grows with the window and the info panel.
@@ -174,7 +181,9 @@ export function useZoom(
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the stage element lives as long as the viewer.
   }, []);
   // …and the pan has to stay inside it.
-  useEffect(() => apply((v) => v), [apply, base?.w, base?.h, stage?.w, stage?.h]);
+  useEffect(() => {
+    if (viewRef.current.s > 1) apply((v) => v);
+  }, [apply, base?.w, base?.h, stage?.w, stage?.h]);
 
   useEffect(() => {
     const el = stageRef.current;
@@ -268,13 +277,15 @@ export function useZoom(
       const dx = mid.x - g.mid.x;
       const dy = mid.y - g.mid.y;
       // A finger is less steady than a mouse, and has to show which way it's going.
-      if (ps.length < 2 && Math.hypot(dx, dy) < (swipe.current ? 8 : 4)) return;
+      if (ps.length < 2 && Math.hypot(dx, dy) < (swipe.current ? SWIPE_SLOP : 4)) return;
       // Capture only once it's a drag, so a plain click still lands on what was clicked.
       moved.current = true;
       for (const id of pointers.current.keys()) e.currentTarget.setPointerCapture(id);
       if (swipe.current && Math.abs(dx) > Math.abs(dy)) {
-        slidingFrom.current = e.clientX;
-        return slide.drag(0, e.timeStamp);
+        // From the touch itself: a quick flick can be over in a single move.
+        slidingFrom.current = swipe.current.x + Math.sign(dx) * SWIPE_SLOP;
+        slide.drag(0, swipe.current.t);
+        return slide.drag(e.clientX - slidingFrom.current, e.timeStamp);
       }
       setPanning(true);
     }

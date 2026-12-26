@@ -754,6 +754,8 @@ h4 {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   overflow: hidden;
+  /* What the info sheet takes of a narrow screen (sheet.ts). */
+  padding-bottom: var(--inset, 0px);
 }
 .viewer-slide.is-current .viewer-media:not(.viewer-placeholder) {
   pointer-events: auto;
@@ -791,6 +793,11 @@ h4 {
   cursor: grabbing;
 }
 .viewer-placeholder {
+  /* Behind everything, so it stays put while the sheet moves the photo. */
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
   width: min(100%, 100vh);
   height: 100vh;
   max-height: none;
@@ -821,7 +828,7 @@ h4 {
 }
 .viewer-nav {
   position: absolute;
-  top: 50%;
+  top: calc((100% - var(--inset, 0px)) / 2);
   transform: translateY(-50%);
   width: 48px;
   height: 72px;
@@ -2888,8 +2895,28 @@ h4 {
   margin: -8px -8px 0 8px;
   z-index: 1;
 }
-.viewer-details > section:first-of-type {
+.viewer-details section:first-of-type {
   min-height: 36px;
+}
+.viewer-sheet-body {
+  display: contents;
+}
+/* Tapping the still map in the sheet opens the real one. The map's credits stay on top. */
+.minimap-still {
+  position: relative;
+  width: 100%;
+}
+.minimap-still > button {
+  position: absolute;
+  z-index: 1;
+  inset: 4px 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+}
+.minimap-still > button:focus-visible {
+  outline: 2px solid var(--accent);
 }
 .viewer-albums {
   display: grid;
@@ -2905,64 +2932,103 @@ h4 {
 .viewer-sheet-handle {
   display: none;
 }
-/* Narrow screens: info is a sheet over the bottom of the photo, opened with Info or a swipe up. */
+/* Narrow screens: info is a sheet at the bottom, dragged between three positions (sheet.ts sets --sheet). */
 @media (max-width: 900px) {
+  .viewer {
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
   .viewer .viewer-details {
-    display: block;
+    display: flex;
+    flex-direction: column;
     position: absolute;
+    z-index: 2;
     inset: auto 0 0;
     width: auto;
-    max-height: 62%;
-    padding: 0 20px calc(20px + env(safe-area-inset-bottom, 0px));
+    height: var(--sheet-full, 0px);
+    transform: translateY(calc(var(--sheet-full, 0px) - var(--sheet, 0px)));
+    padding: 0;
+    overflow: visible;
     border-left: 0;
     border-top: 1px solid #262626;
     border-radius: 14px 14px 0 0;
     box-shadow: 0 -8px 30px rgb(0 0 0 / 0.45);
-    animation: sheet-up 200ms ease-out;
+    touch-action: none;
+  }
+  .viewer .viewer-details[data-snap="full"] {
+    touch-action: pan-y;
+  }
+  /* Pulled past the top, there's still sheet underneath. */
+  .viewer .viewer-details::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    height: 100px;
+    background: inherit;
+  }
+  .viewer-sheet-body {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    padding: 0 20px calc(20px + var(--safe-bottom));
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+  .viewer-details[data-snap="full"] .viewer-sheet-body {
+    overflow-y: auto;
   }
   .viewer-sheet-handle {
     display: block;
-    position: sticky;
-    z-index: 1;
-    top: 0;
-    width: calc(100% + 40px);
+    flex: none;
     height: 28px;
-    margin: 0 -20px 4px;
     padding: 0;
     border: 0;
-    background: #161616;
-    cursor: pointer;
+    background: none;
+    cursor: grab;
   }
   .viewer-sheet-handle::before {
     content: "";
     display: block;
     width: 36px;
     height: 4px;
-    margin: 12px auto;
+    margin: 0 auto;
     border-radius: 2px;
-    background: #4a4741;
+    background: #5c5850;
   }
   .viewer-sheet-handle:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
-}
-/* The sheet covers the bottom, where the notice normally is. */
-@media (max-width: 900px) {
-  .viewer:has(> .viewer-details) .viewer-notice {
-    top: calc(max(12px, env(safe-area-inset-top, 0px)) + 56px);
-    bottom: auto;
+  .viewer-details .viewer-heading {
+    max-width: 100%;
+    min-height: 32px;
   }
-}
-@keyframes sheet-up {
-  from {
-    transform: translateY(48px);
+  .viewer-heading h3 {
+    flex: none;
+  }
+  .viewer-place {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Tucked down it's one line: when and where. */
+  .viewer-details section,
+  .viewer-details section > * {
+    transition: opacity 120ms;
+  }
+  .is-tucked {
+    cursor: pointer;
+  }
+  .is-tucked section:not(:first-of-type),
+  .is-tucked section:first-of-type > :not(.viewer-heading),
+  .is-tucked .viewer-heading .icon-btn {
     opacity: 0;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .viewer .viewer-details {
-    animation: none;
+  /* Clear of the tucked sheet, and over an open one. */
+  .viewer-notice {
+    z-index: 3;
+    bottom: calc(min(var(--sheet, 0px), 104px) + 16px);
   }
 }
 /* Phones: the views move to a tab bar along the bottom edge, within reach of a thumb. */
