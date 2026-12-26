@@ -69,9 +69,9 @@ The library is writable so the viewer can delete photos, write edits into files 
 
 The header switches between two views, **Map** and **Gallery**; the app reopens in the one you used last.
 
-- **Gallery:** every photo, newest first, grouped by day with the countries visited, in justified rows. The date rail on the right jumps through the years (click a year, or drag).
+- **Gallery:** every photo, newest first, grouped by day with the countries visited, in justified rows. Click or drag anywhere on the date rail on the right to jump to that point in time; it shows the month as you scroll.
   - **Selecting:** hover a photo and click its circle, Shift-click to extend a range, or use a day header's circle to select the whole day. Esc clears.
-  - **Set location…** places all selected photos at once, using the same map picker as single photos. **Reset** puts back what the files say.
+  - **Set location** places all selected photos at once, using the same map picker as single photos. **⋯ → Reset** puts back what the files say. **⋯** also has **Make private**, and **Remove from album** inside an album, when they apply.
 - **Map:** photos cluster by location, and each cluster shows its most recent photo and a count. Click a cluster to zoom into it. A cluster that can't be split any further (same spot) opens its photos. **Fit to photos** zooms to whatever the current filter matches.
 - **Timeline:**
   - Drag to select a range. It snaps to the bar size you're viewing.
@@ -80,7 +80,7 @@ The header switches between two views, **Map** and **Gallery**; the app reopens 
   - Bars are stacked: orange is geotagged, grey has no location.
   - **Map area only** counts just the photos inside the visible map.
 - **Sidebar:** photos in the visible map area (newest first), plus a **No location** tab for photos without GPS. Hovering a thumbnail pings its spot on the map and its time on the timeline.
-- **Viewer:** ← → to move, **i** for info, **Esc** to close. "Show on map" flies to the photo, and "Show in Finder" reveals the file.
+- **Viewer:** ← → to move, **i** for info, **Esc** to close. "Show on map" flies to the photo, and "Show in Finder" reveals the file. **⋯ → Delete** moves the photo to the Trash. The pencils next to the date and location change them, and **Reset** goes back to what the file says. On a phone, swipe sideways to slide between photos and down to close. The info is a panel at the bottom: drag it (or tap its handle) between one line, half the screen and full, or hide it with the info button. It stays the way you left it as you move between photos, and hidden until you bring it back.
 - **Editing:** **Edit** (or **e**) in the viewer opens the editor. **Crop** has free and 16:9 / 4:3 / 1:1 crops (click a ratio again for portrait), a straighten dial and 90° turns; **Tweaks** has HDR, brightness, contrast, highlights, shadows, black point, saturation, warmth, tint, pop and vignette. **Save** keeps the edits in the index and leaves the file alone (thumbnails and the viewer show the edited version; **⋯ → Revert to original** undoes it). **Save as copy** writes `<name>-edited.<ext>` next to the original, with its metadata. **⋯ → Write edits into file** replaces the original's pixels for good (JPEG, PNG, WebP and TIFF only; HEIC and RAW edits can be saved as a JPEG copy).
 - The map position and time selection live in the URL, so you can bookmark a view.
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type SyntheticEvent } from "react";
 import {
   formatBytes,
   formatDate,
@@ -20,7 +20,10 @@ import { DatePicker, toDateInput, type DateInput } from "./DatePicker";
 import { LocationPicker } from "./LocationPicker";
 import { MiniMap } from "./MiniMap";
 import type { LatLon } from "./coords";
-import { useZoom } from "./zoom";
+import { useZoom, type SwipeDirection } from "./zoom";
+import { SLIDE_GAP, useSlide } from "./slide";
+import { nextSnap, useSheet, type SheetSnap } from "./sheet";
+import { confirmAction } from "./Confirm";
 import { useBackToClose } from "./history";
 import { albumRequest } from "./AlbumViews";
 import { Icon, IconButton } from "./Icons";
@@ -85,8 +88,12 @@ interface ViewerProps {
   onChangePrivacy(ids: number[], makePrivate: boolean): Promise<void>;
 }
 
-async function sendEdits(url: string, method: string): Promise<PhotoDetail> {
-  const r = await fetch(url, { method });
+async function sendEdits(url: string, method: string, edits?: Edits): Promise<PhotoDetail> {
+  const r = await fetch(url, {
+    method,
+    headers: edits ? { "content-type": "application/json" } : undefined,
+    body: edits ? JSON.stringify({ edits }) : undefined,
+  });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error ?? "Something went wrong");
   return j;
@@ -158,6 +165,103 @@ function formatDuration(s: number) {
   return `${m}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 }
 
+/** One photo or video on the strip. The neighbours are laid out too, so they're loaded before they slide in. */
+function PhotoSlide({
+  step,
+  settled,
+  isVideo,
+  small,
+  large,
+  original,
+  name,
+  imgRef,
+  animate,
+  style,
+  onLoad,
+}: {
+  /** 0 for the photo being viewed, ±1 for its neighbours. */
+  step: number;
+  /** False while the photo being viewed is still sliding in. */
+  settled: boolean;
+  isVideo: boolean;
+  small: string;
+  large: string;
+  original: string;
+  name: string;
+  imgRef: RefObject<HTMLImageElement | null>;
+  animate: boolean;
+  style: CSSProperties | undefined;
+  onLoad(e: SyntheticEvent<HTMLImageElement>): void;
+}) {
+  const current = step === 0;
+  const [loaded, setLoaded] = useState(false);
+  const [playable, setPlayable] = useState(false);
+  const showVideo = isVideo && current && settled;
+  useEffect(() => {
+    if (!showVideo) setPlayable(false);
+  }, [showVideo]);
+  return (
+    <div
+      className={`viewer-slide ${current ? "is-current" : ""}`}
+      style={{ left: `calc(${step} * (100% + ${SLIDE_GAP}px))` }}
+      aria-hidden={!current}
+    >
+      <img src={small} alt="" className="viewer-media viewer-placeholder" aria-hidden />
+      {/* For a video, its poster: shown while it slides in, until the video has a frame of its own. */}
+      {!(showVideo && playable) && (
+        <img
+          ref={current && !isVideo ? imgRef : undefined}
+          src={large}
+          alt={current && !isVideo ? name : ""}
+          className={`viewer-media ${loaded ? "is-loaded" : ""} ${current && animate ? "is-animating" : ""}`}
+          style={current && !isVideo ? style : undefined}
+          fetchPriority={current ? "auto" : "low"}
+          draggable={false}
+          onLoad={(e) => {
+            setLoaded(true);
+            if (current && !isVideo) onLoad(e);
+            // Decoded ahead, so the first frame of a swipe doesn't have to wait for it.
+            else e.currentTarget.decode().catch(() => {});
+          }}
+        />
+      )}
+      {showVideo && (
+        <video
+          src={original}
+          poster={large}
+          controls
+          autoPlay
+          playsInline
+          className="viewer-media"
+          onLoadedData={() => setPlayable(true)}
+        />
+      )}
+    </div>
+  );
+}
+
+function SetByYou({ what, disabled, onReset }: { what: string; disabled: boolean; onReset(): void }) {
+  return (
+    <div className="dim small">
+      Set by you ·{" "}
+      <button
+        type="button"
+        className="text-btn"
+        disabled={disabled}
+        onClick={onReset}
+        title={`Go back to the ${what} stored in the file`}
+      >
+        Reset
+      </button>
+    </div>
+  );
+}
+
+interface Notice {
+  text: string;
+  undo?: () => Promise<void>;
+}
+
 export function Viewer({
   points,
   ids,
@@ -183,15 +287,23 @@ export function Viewer({
   const i = indexOf(id);
   const isPrivate = i != null && points.isPrivate[i] === 1;
   const isVideo = i != null && points.kind[i] === 2;
-  const [detail, setDetail] = useState<PhotoDetail | null>(null);
-  /** The photo whose large image has loaded. Keyed by id, not reset in an effect: after a wheel event React runs
-   * effects only after paint, and a cached neighbour can finish loading before a reset would land. */
-  const [loadedId, setLoadedId] = useState<number | null>(null);
-  const loaded = loadedId === id;
-  /** On narrow screens the info panel is a sheet over the photo: it starts closed and isn't remembered. */
+  const [detail, setShownDetail] = useState<PhotoDetail | null>(null);
+  /** Details by photo, the neighbours' too, so the info keeps up with swiping. */
+  const details = useRef(new Map<number, PhotoDetail>());
+  const setDetail = (p: PhotoDetail) => {
+    details.current.set(p.id, p);
+    setShownDetail(p);
+  };
   const narrow = useMediaQuery(NARROW);
   const touch = useMediaQuery(TOUCH);
-  const [showInfo, setShowInfo] = useState(() => !matchMedia(NARROW).matches && localStorageGet("pm.info") !== "0");
+  /** The info panel: a sidebar, or on narrow screens a sheet that is dragged between three positions. */
+  const infoKey = narrow ? "pm.infoSheet" : "pm.info";
+  const [showInfo, setShowInfo] = useState(() => localStorageGet(infoKey) !== "0");
+  const [snap, setSnap] = useState<SheetSnap>("peek");
+  const [inset, setInset] = useState(0);
+  const viewerRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+  const sheetBody = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   const [editingDate, setEditingDate] = useState(false);
   /** The photo editor is open. */
@@ -204,25 +316,57 @@ export function Viewer({
   const [people, setPeople] = useState<{ id: number; people: PhotoPerson[] } | null>(null);
   const [pendingStar, setPendingStar] = useState<{ id: number; favorite: boolean } | null>(null);
   const favorite = pendingStar?.id === id ? pendingStar.favorite : favorites.has(id);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setShownNotice] = useState<(Notice & { key: number }) | null>(null);
+  const noticeKey = useRef(0);
+  const setNotice = (n: string | Notice | null) =>
+    setShownNotice(n ? { ...(typeof n === "string" ? { text: n } : n), key: ++noticeKey.current } : null);
   const [working, setWorking] = useState(false);
   const hint = useMemo(() => (editing && i != null ? nearestTagged(points, i) : null), [editing, points, i]);
   const stageRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
-  const d = detail?.id === id ? detail : null;
+  const d = detail?.id === id ? detail : (details.current.get(id) ?? null);
   const shown = d?.width && d.height ? (d.edits ? editedSize(d.width, d.height, d.edits) : [d.width, d.height]) : null;
   const pixels = d?.kind === "photo" && shown ? Math.max(...shown) : null;
   const stamp = thumbStamp(id);
-  const zoom = useZoom(stageRef, imgRef, pixels, !isVideo, id, (direction) => {
-    if (editingPhoto) return;
-    if (direction === "left" && index < ids.length - 1) onIndex(index + 1);
-    else if (direction === "right" && index > 0) onIndex(index - 1);
-    else if (direction === "up" && narrow) setShowInfo(true);
-    else if (direction === "down") {
-      if (narrow && showInfo) setShowInfo(false);
+  const { stripRef, slide, settled } = useSlide(stageRef, id, index > 0, index < ids.length - 1, (step) =>
+    onIndex(index + step),
+  );
+  const onSwipe = (direction: SwipeDirection) => {
+    if (direction === "down") {
+      if (narrow && showInfo && snap !== "peek") setSnap("peek");
       else onClose();
+    } else if (narrow) {
+      if (showInfo) setSnap(snap === "peek" ? "half" : "full");
+      else toggleInfo();
     }
+  };
+  const zoom = useZoom(stageRef, imgRef, pixels, !isVideo, id, slide, onSwipe, inset);
+  const sheet = useSheet({
+    rootRef: viewerRef,
+    sheetRef,
+    bodyRef: sheetBody,
+    enabled: narrow,
+    open: showInfo,
+    snap,
+    onSnap: setSnap,
+    away: zoom.zoomed,
+    onInset: setInset,
   });
+  /** The first line of the sheet is all there is to see. */
+  const tucked = narrow && sheet.tucked;
+  /** The map is only made once it can be seen, not for every photo swiped past. */
+  const [mapSeen, setMapSeen] = useState(!tucked);
+  useEffect(() => {
+    if (!tucked) setMapSeen(true);
+  }, [tucked]);
+  // Changing the date or location needs the room.
+  const changing = editing || editingDate;
+  const wasChanging = useRef(false);
+  useEffect(() => {
+    if (changing) setSnap("full");
+    else if (wasChanging.current) setSnap("half");
+    wasChanging.current = changing;
+  }, [changing]);
   /** Photo id whose original has been decoded and replaces the 2048px preview. */
   const [fullId, setFullId] = useState<number | null>(null);
   const fullRequested = useRef<string | null>(null);
@@ -266,17 +410,23 @@ export function Viewer({
     setEditingPhoto(false);
     setMenu(false);
     setNotice(null);
+    setMapSeen(!tucked);
     const ac = new AbortController();
-    fetch(photoUrl(`/api/photos/${id}`), { signal: ac.signal })
-      .then((r) => r.json())
-      .then(setDetail)
+    const load = async (photo: number): Promise<PhotoDetail> => {
+      const r = await fetch(photoUrl(`/api/photos/${photo}`), { signal: ac.signal });
+      if (!r.ok) throw new Error("Couldn't load the photo's details");
+      return r.json();
+    };
+    load(id)
+      .then((p) => {
+        setDetail(p);
+        for (const near of [ids[index + 1], ids[index - 1]])
+          if (near != null && !details.current.has(near))
+            load(near)
+              .then((n) => details.current.set(near, n))
+              .catch(() => {});
+      })
       .catch(() => {});
-    // Warm the neighbours.
-    for (const k of [index + 1, index - 1]) {
-      const nid = ids[k];
-      const j = nid != null ? indexOf(nid) : undefined;
-      if (j != null && points.kind[j] !== 2) new Image().src = thumbnail(nid!, "l");
-    }
     return () => ac.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per photo, not when the list around it changes.
   }, [id, visibility]);
@@ -354,11 +504,12 @@ export function Viewer({
     return () => el.removeEventListener("wheel", onWheel);
   });
 
-  const toggleInfo = () =>
-    setShowInfo((v) => {
-      if (!narrow) localStorageSet("pm.info", v ? "0" : "1");
-      return !v;
-    });
+  function toggleInfo() {
+    localStorageSet(infoKey, showInfo ? "0" : "1");
+    // Asked for, so not just a line of it. Hiding it leaves the position alone while it slides out.
+    if (!showInfo) setSnap("half");
+    setShowInfo(!showInfo);
+  }
 
   const saveLocation = async (c: LatLon | null) => {
     const updated = await sendLocation(photoUrl(`/api/photos/${id}/location`), c);
@@ -366,11 +517,27 @@ export function Viewer({
     setEditing(false);
     onLocationChange();
   };
+  const showError = (err: unknown) => setNotice((err as Error).message);
+  /** For changes that are easy to take back: done at once, with Undo in the notice instead of a question first. */
+  const withUndo = async (text: string, change: () => Promise<void>, undo: () => Promise<void>) => {
+    setWorking(true);
+    try {
+      await change();
+      setNotice({ text, undo });
+    } catch (err) {
+      showError(err);
+    } finally {
+      setWorking(false);
+    }
+  };
   const resetLocation = () => {
-    const ok = confirm(
-      "Undo the location you set?\n\nThe photo goes back to the location stored in its file, or to no location if the file has none.",
+    if (d?.lat == null || d.lon == null) return;
+    const before = { lat: d.lat, lon: d.lon };
+    void withUndo(
+      "Location reset to what the file says.",
+      () => saveLocation(null),
+      () => saveLocation(before),
     );
-    if (ok) saveLocation(null).catch((err) => alert(err.message));
   };
   const saveDate = async (v: DateInput | null) => {
     const updated = await sendDate(photoUrl(`/api/photos/${id}/date`), v);
@@ -379,10 +546,13 @@ export function Viewer({
     onLocationChange();
   };
   const resetDate = () => {
-    const ok = confirm(
-      "Undo the date you set?\n\nThe photo goes back to the date stored in its file, or worked out from the files around it.",
+    const before = d && dateInputOf(d);
+    if (!before) return;
+    void withUndo(
+      "Date reset to what the file says.",
+      () => saveDate(null),
+      () => saveDate(before),
     );
-    if (ok) saveDate(null).catch((err) => alert(err.message));
   };
   // The menu closes on a click anywhere else.
   useEffect(() => {
@@ -414,48 +584,51 @@ export function Viewer({
       setNotice(`Saved a copy as ${r.name}.`);
     }
   };
-  const revertEdits = async () => {
+  const revertEdits = () => {
+    const before = d?.edits;
+    menuButton.current?.focus();
     setMenu(false);
-    if (!confirm("Revert to the original?\n\nYour edits to this photo are removed. The file was never changed."))
-      return;
-    setWorking(true);
-    try {
-      editsChanged(await sendEdits(photoUrl(`/api/photos/${id}/edits`), "DELETE"));
-      setNotice("Reverted to the original.");
-    } catch (err) {
-      alert((err as Error).message);
-    } finally {
-      setWorking(false);
-    }
+    if (!before) return;
+    const url = photoUrl(`/api/photos/${id}/edits`);
+    void withUndo(
+      "Reverted to the original.",
+      async () => editsChanged(await sendEdits(url, "DELETE")),
+      async () => editsChanged(await sendEdits(url, "PUT", before)),
+    );
   };
   const writeEdits = async () => {
+    menuButton.current?.focus();
     setMenu(false);
-    if (
-      !d ||
-      !confirm(
-        `Write the edits into ${d.name}?\n\nThe file is replaced with the edited version and its original pixels are gone for good. This can't be undone.`,
-      )
-    )
-      return;
+    if (!d) return;
+    const ok = await confirmAction({
+      title: "Write edits into the file?",
+      text: `${d.name} is replaced with the edited version. Its original pixels are gone for good, and this can't be undone.`,
+      action: "Write into file",
+      danger: true,
+    });
+    if (!ok) return;
     setWorking(true);
     try {
       editsChanged(await sendEdits(photoUrl(`/api/photos/${id}/edits/apply`), "POST"));
       setNotice(`Edits written into ${d.name}.`);
     } catch (err) {
-      alert((err as Error).message);
+      showError(err);
     } finally {
       setWorking(false);
     }
   };
 
   const deletePhoto = async () => {
-    if (
-      !d ||
-      !confirm(
-        `Move ${d.name} to the Trash?\n\nIt's removed from Photomap too, along with its edits and any date or location you set here.`,
-      )
-    )
-      return;
+    menuButton.current?.focus();
+    setMenu(false);
+    if (!d) return;
+    const ok = await confirmAction({
+      title: `Delete this ${isVideo ? "video" : "photo"}?`,
+      text: `${d.name} moves to the Trash. It's removed from Photomap too, along with its edits and any date or location you set here.`,
+      action: "Move to Trash",
+      danger: true,
+    });
+    if (!ok) return;
     setWorking(true);
     try {
       const r = await fetch(photoUrl(`/api/photos/${id}`), { method: "DELETE" });
@@ -463,7 +636,7 @@ export function Viewer({
       if (!r.ok) throw new Error(j.error ?? "Couldn't delete the photo");
       onDeleted(id);
     } catch (err) {
-      alert((err as Error).message);
+      showError(err);
     } finally {
       setWorking(false);
     }
@@ -479,47 +652,37 @@ export function Viewer({
     ].filter(Boolean);
 
   return (
-    <div className="viewer" role="dialog" aria-modal="true">
+    <div className="viewer" role="dialog" aria-modal="true" ref={viewerRef}>
       <div
         ref={stageRef}
         className={`viewer-stage ${isVideo ? "" : "is-zoomable"} ${zoom.zoomed ? "is-zoomed" : ""} ${zoom.panning ? "is-panning" : ""}`}
         onClick={(e) => e.target === e.currentTarget && !zoom.wasDrag() && onClose()}
         {...zoom.handlers}
       >
-        {isVideo ? (
-          <video
-            key={id}
-            src={photoUrl(`/original/${id}`)}
-            poster={thumbnail(id, "l")}
-            controls
-            autoPlay
-            playsInline
-            className="viewer-media"
-          />
-        ) : (
-          <>
-            <img
-              key={`s${id}`}
-              src={thumbnail(id, "s")}
-              alt=""
-              className="viewer-media viewer-placeholder"
-              aria-hidden
-            />
-            <img
-              key={`l${id}`}
-              ref={imgRef}
-              src={fullId === id ? fullSrc : thumbnail(id, "l")}
-              alt={d?.name ?? ""}
-              className={`viewer-media ${loaded ? "is-loaded" : ""} ${zoom.animate ? "is-animating" : ""}`}
-              style={zoom.imgProps.style}
-              draggable={false}
-              onLoad={(e) => {
-                setLoadedId(id);
-                zoom.imgProps.onLoad(e);
-              }}
-            />
-          </>
-        )}
+        <div className="viewer-strip" ref={stripRef}>
+          {[-1, 0, 1].map((step) => {
+            const sid = ids[index + step];
+            const j = sid != null ? indexOf(sid) : undefined;
+            if (sid == null || j == null) return null;
+            return (
+              // Keyed by photo: the neighbour that slides in is the same element, already loaded.
+              <PhotoSlide
+                key={sid}
+                step={step}
+                settled={settled}
+                isVideo={points.kind[j] === 2}
+                small={thumbnail(sid, "s")}
+                large={step === 0 && fullId === id ? fullSrc : thumbnail(sid, "l")}
+                original={photoUrl(`/original/${sid}`)}
+                name={d?.name ?? ""}
+                imgRef={imgRef}
+                animate={zoom.animate}
+                style={zoom.imgProps.style}
+                onLoad={zoom.imgProps.onLoad}
+              />
+            );
+          })}
+        </div>
         <div className="viewer-top">
           <span className="viewer-pos">
             {nf.format(index + 1)} / {nf.format(ids.length)}
@@ -561,7 +724,7 @@ export function Viewer({
                 onClick={() => setMenu((m) => !m)}
               />
               {menu && (
-                <div className="menu viewer-action-menu" id="viewer-actions">
+                <div className="menu" id="viewer-actions">
                   <button
                     onClick={() => {
                       menuButton.current?.focus();
@@ -605,6 +768,15 @@ export function Viewer({
                       </button>
                     </>
                   )}
+                  <hr />
+                  <button
+                    className="menu-danger"
+                    onClick={deletePhoto}
+                    disabled={!d}
+                    title="Move the file to the Trash and remove it from Photomap"
+                  >
+                    <Icon name="trash" /> Delete…
+                  </button>
                 </div>
               )}
             </div>
@@ -614,8 +786,25 @@ export function Viewer({
           </div>
         </div>
         {notice && (
-          <div className="viewer-notice" role="status" onAnimationEnd={() => setNotice(null)} key={notice}>
-            {notice}
+          <div
+            className={`viewer-notice ${notice.undo ? "has-undo" : ""}`}
+            role="status"
+            onAnimationEnd={() => setNotice(null)}
+            key={notice.key}
+          >
+            {notice.text}
+            {notice.undo && (
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => {
+                  setNotice(null);
+                  notice.undo!().catch(showError);
+                }}
+              >
+                Undo
+              </button>
+            )}
           </div>
         )}
         {index > 0 && (
@@ -630,217 +819,233 @@ export function Viewer({
         )}
       </div>
 
-      {showInfo && (
-        <aside className={`viewer-info viewer-details ${editing ? "is-editing" : ""}`} aria-label="Photo information">
+      {(narrow ? sheet.present : showInfo) && (
+        <aside
+          ref={sheetRef}
+          className={`viewer-info viewer-details ${editing ? "is-editing" : ""} ${tucked ? "is-tucked" : ""}`}
+          data-snap={narrow ? snap : undefined}
+          aria-label="Photo information"
+          onClick={tucked ? () => setSnap("half") : undefined}
+          onWheel={
+            // There's nothing to scroll until it's full.
+            narrow && snap !== "full"
+              ? (e) => Math.abs(e.deltaY) > 4 && setSnap(e.deltaY > 0 ? "full" : "peek")
+              : undefined
+          }
+        >
           {narrow ? (
-            <button type="button" className="viewer-sheet-handle" aria-label="Hide info" onClick={toggleInfo} />
+            <button
+              type="button"
+              className="viewer-sheet-handle"
+              aria-label={snap === "full" ? "Show less info" : "Show more info"}
+              aria-expanded={snap !== "peek"}
+              {...sheet.handleProps}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!sheet.wasDragged()) setSnap(nextSnap(snap));
+              }}
+            />
           ) : (
             <IconButton name="close" label="Close (Esc)" className="viewer-close" onClick={onClose} />
           )}
-          {!d ? (
-            <div className="dim">Loading…</div>
-          ) : (
-            <>
-              {editingDate ? (
-                <section>
-                  <h4>{dateInputOf(d) ? "Change date" : "Add date"}</h4>
-                  <DatePicker
-                    initial={dateInputOf(d)}
-                    hint={
-                      d.time_source === "folder" && d.taken_local != null
-                        ? `The folder name says ${formatYear(d.taken_local)}.`
-                        : null
-                    }
-                    onSave={saveDate}
-                    onCancel={() => setEditingDate(false)}
-                  />
-                </section>
-              ) : (
-                <section>
-                  <h3>{d.taken_local != null ? formatTaken(d.taken_local, d.time_source) : "Unknown date"}</h3>
-                  <div className="dim">
-                    {formatOffset(d.tz_offset)}
-                    {d.time_source && MANUAL_DATE.has(d.time_source) && <div className="small">Set by you</div>}
-                    {d.time_source && TIME_SOURCE_NOTE[d.time_source] && (
-                      <div className="note">{TIME_SOURCE_NOTE[d.time_source]}</div>
-                    )}
-                  </div>
-                  <div className="row">
-                    <button className="btn btn-small" onClick={() => setEditingDate(true)}>
-                      {dateInputOf(d) ? "Change date" : "Add date"}
-                    </button>
-                    {d.time_source && MANUAL_DATE.has(d.time_source) && (
-                      <button
-                        className="btn btn-small"
-                        onClick={resetDate}
-                        title="Go back to the date stored in the file"
-                      >
-                        Reset
+          <div className="viewer-sheet-body" ref={sheetBody} inert={tucked}>
+            {!d ? (
+              <div className="dim">Loading…</div>
+            ) : (
+              <>
+                {editingDate ? (
+                  <section>
+                    <h4>{dateInputOf(d) ? "Change date" : "Add date"}</h4>
+                    <DatePicker
+                      initial={dateInputOf(d)}
+                      hint={
+                        d.time_source === "folder" && d.taken_local != null
+                          ? `The folder name says ${formatYear(d.taken_local)}.`
+                          : null
+                      }
+                      onSave={saveDate}
+                      onCancel={() => setEditingDate(false)}
+                    />
+                  </section>
+                ) : (
+                  <section>
+                    <div className="viewer-heading">
+                      <h3>{d.taken_local != null ? formatTaken(d.taken_local, d.time_source) : "Unknown date"}</h3>
+                      {narrow && d.country && <span className="viewer-place dim">· {d.country}</span>}
+                      {dateInputOf(d) && (
+                        <IconButton name="edit" label="Change date" onClick={() => setEditingDate(true)} />
+                      )}
+                    </div>
+                    <div className="dim">
+                      {formatOffset(d.tz_offset)}
+                      {d.time_source && MANUAL_DATE.has(d.time_source) && (
+                        <SetByYou what="date" disabled={working} onReset={resetDate} />
+                      )}
+                      {d.time_source && TIME_SOURCE_NOTE[d.time_source] && (
+                        <div className="note">{TIME_SOURCE_NOTE[d.time_source]}</div>
+                      )}
+                    </div>
+                    {!dateInputOf(d) && (
+                      <button className="btn btn-small" onClick={() => setEditingDate(true)}>
+                        Add date
                       </button>
                     )}
-                  </div>
-                </section>
-              )}
+                  </section>
+                )}
 
-              {editing ? (
+                {editing ? (
+                  <section>
+                    <h4>{d.lat != null ? "Change location" : "Add location"}</h4>
+                    <LocationPicker
+                      initial={d.lat != null && d.lon != null ? { lat: d.lat, lon: d.lon } : null}
+                      hint={hint}
+                      onSave={saveLocation}
+                      onCancel={() => setEditing(false)}
+                    />
+                  </section>
+                ) : d.lat != null && d.lon != null ? (
+                  <section>
+                    <div className="viewer-heading">
+                      <h4>Location</h4>
+                      <IconButton name="edit" label="Change location" onClick={() => setEditing(true)} />
+                    </div>
+                    {!narrow ? (
+                      <MiniMap lat={d.lat} lon={d.lon} />
+                    ) : (
+                      // A still map, so dragging on it drags the sheet.
+                      <div className="minimap-still">
+                        {mapSeen ? <MiniMap lat={d.lat} lon={d.lon} still /> : <div className="minimap" />}
+                        {i != null && onShowOnMap && (
+                          <button type="button" aria-label="Show on map" onClick={() => onShowOnMap(i)} />
+                        )}
+                      </div>
+                    )}
+                    {/* On a phone the first line has it. */}
+                    {!(narrow && d.country) && <div>{d.country ?? "Unknown country"}</div>}
+                    {d.gps_source === "manual" && (
+                      <SetByYou what="location" disabled={working} onReset={resetLocation} />
+                    )}
+                    {d.gps_source && GPS_SOURCE_NOTE[d.gps_source] && (
+                      <div className="note">{GPS_SOURCE_NOTE[d.gps_source]}</div>
+                    )}
+                    <div className="dim mono">
+                      {d.lat.toFixed(5)}, {d.lon.toFixed(5)}
+                      {d.alt != null && ` · ${Math.round(d.alt)} m`}
+                    </div>
+                    <div className="row">
+                      {i != null && onShowOnMap && (
+                        <button className="btn btn-small" onClick={() => onShowOnMap(i)}>
+                          Show on map
+                        </button>
+                      )}
+                      <a
+                        className="btn btn-small"
+                        href={`https://www.google.com/maps/search/?api=1&query=${d.lat},${d.lon}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open in Google Maps
+                      </a>
+                    </div>
+                  </section>
+                ) : (
+                  <section>
+                    <h4>Location</h4>
+                    <div className="dim">No location data</div>
+                    <button className="btn btn-small" onClick={() => setEditing(true)}>
+                      Add location
+                    </button>
+                  </section>
+                )}
+
+                {membership?.id === id && membership.albums.length > 0 && (
+                  <section>
+                    <h4>Albums</h4>
+                    <ul className="viewer-albums">
+                      {membership.albums.map((album) => (
+                        <li key={album.id}>
+                          <Icon name="album" />
+                          <span>{album.name}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                {people?.id === id && people.people.length > 0 && (
+                  <section>
+                    <h4>People</h4>
+                    <ul className="viewer-people">
+                      {people.people.map((person) => (
+                        <li key={person.id}>
+                          <button onClick={() => onOpenPerson(person.id)} title="Show all photos of this person">
+                            <span className="viewer-face">
+                              <Icon name="person" />
+                              <img
+                                src={withPhotoVisibility(`/api/faces/${person.faceId}/cover`, visibility)}
+                                alt=""
+                                loading="lazy"
+                                draggable={false}
+                                onError={(event) => {
+                                  event.currentTarget.hidden = true;
+                                }}
+                              />
+                            </span>
+                            <span className={person.name ? undefined : "dim"}>{person.name ?? "Unnamed"}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                {(d.camera || !!settings?.length) && (
+                  <section>
+                    <h4>Camera</h4>
+                    {d.camera && <div>{d.camera}</div>}
+                    {d.lens && <div className="dim">{d.lens}</div>}
+                    {settings && settings.length > 0 && <div className="dim">{settings.join(" · ")}</div>}
+                  </section>
+                )}
+
                 <section>
-                  <h4>{d.lat != null ? "Change location" : "Add location"}</h4>
-                  <LocationPicker
-                    initial={d.lat != null && d.lon != null ? { lat: d.lat, lon: d.lon } : null}
-                    hint={hint}
-                    onSave={saveLocation}
-                    onCancel={() => setEditing(false)}
-                  />
-                </section>
-              ) : d.lat != null && d.lon != null ? (
-                <section>
-                  <h4>Location</h4>
-                  <MiniMap lat={d.lat} lon={d.lon} />
-                  <div>{d.country ?? "Unknown country"}</div>
-                  {d.gps_source === "manual" && <div className="dim small">Set by you</div>}
-                  {d.gps_source && GPS_SOURCE_NOTE[d.gps_source] && (
-                    <div className="note">{GPS_SOURCE_NOTE[d.gps_source]}</div>
-                  )}
-                  <div className="dim mono">
-                    {d.lat.toFixed(5)}, {d.lon.toFixed(5)}
-                    {d.alt != null && ` · ${Math.round(d.alt)} m`}
+                  <h4>File</h4>
+                  <div className="break">{d.name}</div>
+                  {d.edits && <div className="note">Edited in Photomap — the file itself is unchanged</div>}
+                  <div className="dim">
+                    {[
+                      d.width && d.height && `${d.width} × ${d.height}`,
+                      formatBytes(d.size),
+                      d.duration && formatDuration(d.duration),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </div>
+                  <div className="dim break small">{d.path}</div>
                   <div className="row">
-                    {i != null && onShowOnMap && (
-                      <button className="btn btn-small" onClick={() => onShowOnMap(i)}>
-                        Show on map
+                    {/* It opens Finder on the computer, which is no help from a phone. */}
+                    {!touch && (
+                      <button
+                        className="btn btn-small"
+                        onClick={() => fetch(photoUrl(`/api/reveal/${id}`), { method: "POST" })}
+                      >
+                        Show in Finder
                       </button>
                     )}
                     <a
                       className="btn btn-small"
-                      href={`https://www.google.com/maps/search/?api=1&query=${d.lat},${d.lon}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      href={isPrivate ? photoUrl(`/original/${id}`) : `/original/${id}`}
+                      download={isPrivate ? d.name : undefined}
+                      target={isPrivate ? undefined : "_blank"}
+                      rel="noreferrer"
                     >
-                      Open in Google Maps
+                      {isPrivate ? "Download original" : d.edits ? "Open original file" : "Open original"}
                     </a>
-                    <button className="btn btn-small" onClick={() => setEditing(true)}>
-                      Change
-                    </button>
-                    {d.gps_source === "manual" && (
-                      <button
-                        className="btn btn-small"
-                        onClick={resetLocation}
-                        title="Go back to the location stored in the file"
-                      >
-                        Reset
-                      </button>
-                    )}
                   </div>
                 </section>
-              ) : (
-                <section>
-                  <h4>Location</h4>
-                  <div className="dim">No location data</div>
-                  <button className="btn btn-small" onClick={() => setEditing(true)}>
-                    Add location
-                  </button>
-                </section>
-              )}
-
-              {membership?.id === id && membership.albums.length > 0 && (
-                <section>
-                  <h4>Albums</h4>
-                  <ul className="viewer-albums">
-                    {membership.albums.map((album) => (
-                      <li key={album.id}>
-                        <Icon name="album" />
-                        <span>{album.name}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-
-              {people?.id === id && people.people.length > 0 && (
-                <section>
-                  <h4>People</h4>
-                  <ul className="viewer-people">
-                    {people.people.map((person) => (
-                      <li key={person.id}>
-                        <button onClick={() => onOpenPerson(person.id)} title="Show all photos of this person">
-                          <span className="viewer-face">
-                            <Icon name="person" />
-                            <img
-                              src={withPhotoVisibility(`/api/faces/${person.faceId}/cover`, visibility)}
-                              alt=""
-                              loading="lazy"
-                              draggable={false}
-                              onError={(event) => {
-                                event.currentTarget.hidden = true;
-                              }}
-                            />
-                          </span>
-                          <span className={person.name ? undefined : "dim"}>{person.name ?? "Unnamed"}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-
-              {(d.camera || !!settings?.length) && (
-                <section>
-                  <h4>Camera</h4>
-                  {d.camera && <div>{d.camera}</div>}
-                  {d.lens && <div className="dim">{d.lens}</div>}
-                  {settings && settings.length > 0 && <div className="dim">{settings.join(" · ")}</div>}
-                </section>
-              )}
-
-              <section>
-                <h4>File</h4>
-                <div className="break">{d.name}</div>
-                {d.edits && <div className="note">Edited in Photomap — the file itself is unchanged</div>}
-                <div className="dim">
-                  {[
-                    d.width && d.height && `${d.width} × ${d.height}`,
-                    formatBytes(d.size),
-                    d.duration && formatDuration(d.duration),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </div>
-                <div className="dim break small">{d.path}</div>
-                <div className="row">
-                  {/* It opens Finder on the computer, which is no help from a phone. */}
-                  {!touch && (
-                    <button
-                      className="btn btn-small"
-                      onClick={() => fetch(photoUrl(`/api/reveal/${id}`), { method: "POST" })}
-                    >
-                      Show in Finder
-                    </button>
-                  )}
-                  <a
-                    className="btn btn-small"
-                    href={isPrivate ? photoUrl(`/original/${id}`) : `/original/${id}`}
-                    download={isPrivate ? d.name : undefined}
-                    target={isPrivate ? undefined : "_blank"}
-                    rel="noreferrer"
-                  >
-                    {isPrivate ? "Download original" : d.edits ? "Open original file" : "Open original"}
-                  </a>
-                </div>
-              </section>
-
-              <section>
-                <button
-                  className="btn btn-small btn-danger"
-                  onClick={deletePhoto}
-                  disabled={working}
-                  title="Move the file to the Trash and remove it from Photomap"
-                >
-                  Delete…
-                </button>
-              </section>
-            </>
-          )}
+              </>
+            )}
+          </div>
         </aside>
       )}
       {/* Over the viewer rather than instead of it: the stage keeps its listeners. */}

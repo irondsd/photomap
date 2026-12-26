@@ -149,6 +149,40 @@ h4 {
 .btn-danger {
   color: var(--danger);
 }
+.btn-danger-solid {
+  background: #c92a2a;
+  border-color: #c92a2a;
+  color: #fff;
+  font-weight: 600;
+}
+.btn-danger-solid:hover {
+  background: #b02525;
+}
+/* A small action in a line of text. */
+.text-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.text-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.text-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+@media (pointer: coarse) {
+  .text-btn {
+    padding: 10px 8px;
+    margin: -10px -8px;
+  }
+}
 .btn-float {
   box-shadow: var(--shadow);
   border-color: transparent;
@@ -701,22 +735,37 @@ h4 {
 .viewer-stage {
   position: relative;
   min-width: 0;
+  overflow: hidden;
+  /* Fingers slide, pinch and pan the photos; the browser stays out of it. */
+  touch-action: none;
+}
+/* The photo with its neighbours on either side (slide.ts moves it). Clicks beside a photo are the stage's. */
+.viewer-strip {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.viewer-slide {
+  position: absolute;
+  top: 0;
+  width: 100%;
+  height: 100%;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   overflow: hidden;
+  /* What the info sheet takes of a narrow screen (sheet.ts). */
+  padding-bottom: var(--inset, 0px);
+}
+.viewer-slide.is-current .viewer-media:not(.viewer-placeholder) {
+  pointer-events: auto;
 }
 .viewer-media {
   grid-area: 1 / 1;
   position: relative; /* paint in DOM order above the transformed placeholder */
   max-width: 100%;
-  max-height: 100vh;
-  object-fit: contain;
-}
-.viewer-stage:has(> video) {
-  grid-template-rows: minmax(0, 1fr);
-}
-.viewer-stage > video.viewer-media {
   max-height: 100%;
+  object-fit: contain;
 }
 .viewer-stage img.viewer-media:not(.viewer-placeholder) {
   opacity: 0;
@@ -732,9 +781,6 @@ h4 {
     width 200ms ease-out,
     height 200ms ease-out;
 }
-.viewer-stage.is-zoomable {
-  touch-action: none;
-}
 .viewer-stage.is-zoomable img.viewer-media:not(.viewer-placeholder) {
   cursor: zoom-in;
   user-select: none;
@@ -747,8 +793,14 @@ h4 {
   cursor: grabbing;
 }
 .viewer-placeholder {
+  /* Behind everything, so it stays put while the sheet moves the photo. */
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
   width: min(100%, 100vh);
   height: 100vh;
+  max-height: none;
   object-fit: cover;
   filter: blur(30px) brightness(0.6);
   transform: scale(1.1);
@@ -776,7 +828,7 @@ h4 {
 }
 .viewer-nav {
   position: absolute;
-  top: 50%;
+  top: calc((100% - var(--inset, 0px)) / 2);
   transform: translateY(-50%);
   width: 48px;
   height: 72px;
@@ -817,6 +869,43 @@ h4 {
 .viewer-info h3 {
   font-size: 16px;
 }
+/* A title with its edit pencil. */
+.viewer-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.viewer-info .viewer-heading h4 {
+  margin: 0;
+}
+.viewer-info .viewer-heading .icon-btn {
+  flex: none;
+  margin: -6px 0;
+  border-color: transparent;
+  background: none;
+  color: var(--text-dim);
+}
+.viewer-info .viewer-heading .icon-btn:hover {
+  background: #2c2c2c;
+  color: #eee;
+}
+.viewer-heading .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+.viewer-heading .icon-btn[data-tooltip]::after {
+  right: auto;
+  left: 0;
+}
+.viewer .text-btn {
+  color: #eee;
+}
+@media (hover: hover) {
+  .viewer-heading .icon-btn {
+    width: 28px;
+    height: 28px;
+  }
+}
 .viewer-info h4 {
   font-size: 11px;
   text-transform: uppercase;
@@ -845,13 +934,6 @@ h4 {
 }
 .viewer-info .btn-primary:hover {
   background: color-mix(in srgb, var(--accent) 88%, black);
-}
-.viewer-info .btn-danger {
-  color: #ff8787;
-}
-.viewer-info .btn-danger:hover {
-  background: #3a1f1f;
-  border-color: #5a2a2a;
 }
 .viewer-info .btn:disabled {
   opacity: 0.45;
@@ -1448,34 +1530,56 @@ h4 {
   user-select: none;
   touch-action: none;
 }
+.scrubber-line {
+  position: absolute;
+  top: 12px;
+  right: 9px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--text);
+  opacity: 0.12;
+  pointer-events: none;
+}
 .scrubber-year {
   position: absolute;
-  right: 10px;
+  right: 20px;
   transform: translateY(-50%);
   font-size: 11px;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+/* The year at the top of the screen. */
+.scrubber-year.is-here {
+  color: var(--accent-text);
+  font-weight: 700;
+}
 .scrubber-dot {
   position: absolute;
-  right: 22px;
-  width: 3px;
-  height: 3px;
-  margin-top: -1.5px;
+  right: 8px;
+  width: 4px;
+  height: 4px;
+  margin-top: -2px;
   border-radius: 50%;
   background: var(--text-dim);
-  opacity: 0.5;
+  opacity: 0.55;
   pointer-events: none;
 }
 .scrubber-thumb {
   position: absolute;
   right: 4px;
-  width: 40px;
-  height: 2px;
-  margin-top: -1px;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 50%;
   background: var(--accent);
+  box-shadow: 0 0 0 3px var(--bg);
   pointer-events: none;
+  transition: scale 120ms;
+}
+.scrubber:is(:hover, :active) .scrubber-thumb {
+  scale: 1.2;
 }
 .scrubber-hover {
   position: absolute;
@@ -1489,9 +1593,12 @@ h4 {
   font-weight: 600;
   white-space: nowrap;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms;
 }
-.scrubber:not(:hover) .scrubber-hover {
-  display: none;
+.scrubber-hover.is-shown {
+  opacity: 1;
+  transition-duration: 80ms;
 }
 
 /* ------------------------------------------------------------ selection bar */
@@ -1505,10 +1612,10 @@ h4 {
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px;
   width: max-content;
   max-width: calc(100% - 24px);
-  padding: 8px 10px;
+  padding: 4px;
   border-radius: 12px;
   background: var(--panel);
   box-shadow:
@@ -1524,9 +1631,84 @@ h4 {
   }
 }
 .selection-count {
-  min-width: 96px;
+  padding-right: 12px;
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 4px;
+  border-left: 1px solid var(--border);
+}
+.selection-bar .btn {
+  height: 36px;
+}
+.selection-action {
+  padding: 0 10px;
+}
+.selection-bar .ui-icon {
+  width: 17px;
+  height: 17px;
+}
+.selection-label-short {
+  display: none;
+}
+.selection-bar .icon-btn[data-tooltip]::after {
+  top: auto;
+  bottom: calc(100% + 10px);
+}
+.selection-bar .icon-btn[aria-expanded="true"] {
+  background: var(--panel-2);
+}
+.selection-bar .icon-btn[aria-expanded="true"]::after {
+  display: none;
+}
+.selection-bar > .error {
+  margin: 0;
+  padding: 4px 10px;
+}
+/* Phones: one row across the screen, labels under the icons. */
+@media (max-width: 560px) {
+  .selection-bar {
+    width: calc(100% - 24px);
+    bottom: 12px;
+  }
+  .selection-count {
+    margin-right: auto;
+    padding-right: 4px;
+  }
+  .selection-actions {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .selection-bar .btn {
+    min-width: 44px;
+    height: 48px;
+  }
+  .selection-action {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-width: 58px;
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+  .selection-label {
+    display: none;
+  }
+  .selection-label-short {
+    display: inline;
+  }
+}
+@media (max-width: 400px) {
+  .selection-word {
+    display: none;
+  }
 }
 
 /* ------------------------------------------------------------ modal */
@@ -1616,23 +1798,49 @@ h4 {
   display: grid;
   min-width: 210px;
   padding: 4px;
-  border: 1px solid #333;
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: #1b1b1b;
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.5);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+/* The viewer is dark in both themes. */
+.viewer .menu {
+  --border: #333;
+  --panel: #1b1b1b;
+  --panel-2: #2a2a2a;
+  --text: #eee;
+  --danger: #ff8787;
+  --shadow: 0 8px 28px rgb(0 0 0 / 0.5);
+}
+.menu-up {
+  top: auto;
+  bottom: calc(100% + 10px);
+}
+.menu hr {
+  width: calc(100% - 12px);
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
 .menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 8px 10px;
   border: 0;
   border-radius: 6px;
   background: none;
-  color: #eee;
+  color: var(--text);
   font: inherit;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
 }
 .menu button:hover:not(:disabled) {
-  background: #2a2a2a;
+  background: var(--panel-2);
+}
+.menu .menu-danger {
+  color: var(--danger);
 }
 .menu button:disabled {
   opacity: 0.45;
@@ -1649,9 +1857,21 @@ h4 {
   border: 1px solid #333;
   color: #eee;
   font-size: 13px;
-  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100% - 24px);
   pointer-events: none;
   animation: notice 4s ease forwards;
+}
+/* Longer, with a button to reach; it waits while pointed at. */
+.viewer-notice.has-undo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
+  animation-duration: 8s;
+}
+.viewer-notice.has-undo:is(:hover, :focus-within) {
+  animation-play-state: paused;
 }
 @keyframes notice {
   0% {
@@ -2316,7 +2536,7 @@ h4 {
 }
 .album-card:focus-visible,
 .album-picker-row:focus-visible,
-.viewer-action-menu button:focus-visible {
+.menu button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -2402,6 +2622,13 @@ h4 {
 }
 .album-dialog .modal-head {
   padding-top: 12px;
+}
+.confirm-text {
+  overflow-wrap: anywhere;
+}
+.confirm-actions {
+  justify-content: flex-end;
+  margin-top: 4px;
 }
 .album-form {
   display: grid;
@@ -2656,14 +2883,10 @@ h4 {
 .viewer-star[aria-pressed="true"] .ui-icon {
   fill: currentColor;
 }
-.viewer-action-menu button,
 .viewer-albums li {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.viewer-action-menu button {
-  white-space: nowrap;
 }
 .viewer-close {
   float: right;
@@ -2672,8 +2895,28 @@ h4 {
   margin: -8px -8px 0 8px;
   z-index: 1;
 }
-.viewer-details > section:first-of-type {
+.viewer-details section:first-of-type {
   min-height: 36px;
+}
+.viewer-sheet-body {
+  display: contents;
+}
+/* Tapping the still map in the sheet opens the real one. The map's credits stay on top. */
+.minimap-still {
+  position: relative;
+  width: 100%;
+}
+.minimap-still > button {
+  position: absolute;
+  z-index: 1;
+  inset: 4px 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+}
+.minimap-still > button:focus-visible {
+  outline: 2px solid var(--accent);
 }
 .viewer-albums {
   display: grid;
@@ -2689,57 +2932,103 @@ h4 {
 .viewer-sheet-handle {
   display: none;
 }
-/* Narrow screens: info is a sheet over the bottom of the photo, opened with Info or a swipe up. */
+/* Narrow screens: info is a sheet at the bottom, dragged between three positions (sheet.ts sets --sheet). */
 @media (max-width: 900px) {
+  .viewer {
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
   .viewer .viewer-details {
-    display: block;
+    display: flex;
+    flex-direction: column;
     position: absolute;
+    z-index: 2;
     inset: auto 0 0;
     width: auto;
-    max-height: 62%;
-    padding: 0 20px calc(20px + env(safe-area-inset-bottom, 0px));
+    height: var(--sheet-full, 0px);
+    transform: translateY(calc(var(--sheet-full, 0px) - var(--sheet, 0px)));
+    padding: 0;
+    overflow: visible;
     border-left: 0;
     border-top: 1px solid #262626;
     border-radius: 14px 14px 0 0;
     box-shadow: 0 -8px 30px rgb(0 0 0 / 0.45);
-    animation: sheet-up 200ms ease-out;
+    touch-action: none;
+  }
+  .viewer .viewer-details[data-snap="full"] {
+    touch-action: pan-y;
+  }
+  /* Pulled past the top, there's still sheet underneath. */
+  .viewer .viewer-details::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    height: 100px;
+    background: inherit;
+  }
+  .viewer-sheet-body {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    padding: 0 20px calc(20px + var(--safe-bottom));
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+  .viewer-details[data-snap="full"] .viewer-sheet-body {
+    overflow-y: auto;
   }
   .viewer-sheet-handle {
     display: block;
-    position: sticky;
-    z-index: 1;
-    top: 0;
-    width: calc(100% + 40px);
+    flex: none;
     height: 28px;
-    margin: 0 -20px 4px;
     padding: 0;
     border: 0;
-    background: #161616;
-    cursor: pointer;
+    background: none;
+    cursor: grab;
   }
   .viewer-sheet-handle::before {
     content: "";
     display: block;
     width: 36px;
     height: 4px;
-    margin: 12px auto;
+    margin: 0 auto;
     border-radius: 2px;
-    background: #4a4741;
+    background: #5c5850;
   }
   .viewer-sheet-handle:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
-}
-@keyframes sheet-up {
-  from {
-    transform: translateY(48px);
+  .viewer-details .viewer-heading {
+    max-width: 100%;
+    min-height: 32px;
+  }
+  .viewer-heading h3 {
+    flex: none;
+  }
+  .viewer-place {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Tucked down it's one line: when and where. */
+  .viewer-details section,
+  .viewer-details section > * {
+    transition: opacity 120ms;
+  }
+  .is-tucked {
+    cursor: pointer;
+  }
+  .is-tucked section:not(:first-of-type),
+  .is-tucked section:first-of-type > :not(.viewer-heading),
+  .is-tucked .viewer-heading .icon-btn {
     opacity: 0;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .viewer .viewer-details {
-    animation: none;
+  /* Clear of the tucked sheet, and over an open one. */
+  .viewer-notice {
+    z-index: 3;
+    bottom: calc(min(var(--sheet, 0px), 104px) + 16px);
   }
 }
 /* Phones: the views move to a tab bar along the bottom edge, within reach of a thumb. */
@@ -3031,18 +3320,25 @@ h4 {
   .scrubber {
     width: 40px;
   }
-  .scrubber-year {
+  .scrubber-line {
     right: 4px;
+  }
+  .scrubber-year {
+    right: 13px;
     font-size: 10px;
   }
   .scrubber-dot {
-    right: 14px;
+    right: 3px;
   }
   .scrubber-thumb {
-    width: 32px;
+    right: 0;
+    width: 10px;
+    height: 10px;
+    margin-top: -5px;
+    box-shadow: 0 0 0 2px var(--bg);
   }
   .scrubber-hover {
-    right: 40px;
+    right: 44px;
   }
   /* No gutter for the day checkbox: it joins the header while selecting. */
   .gheader .gcheck {

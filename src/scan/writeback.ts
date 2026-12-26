@@ -127,8 +127,9 @@ export async function writeFile(path: string, args: string[]): Promise<string | 
   const before = await stat(path);
   const r = await Bun.$`exiftool ${args} ${path}`.quiet().nothrow();
   if (r.exitCode === 0) {
-    // -P keeps whole seconds only; put back the exact time.
-    await utimes(path, before.atime, before.mtime);
+    // -P keeps whole seconds only; put back the exact time. As numbers: a Date drops the fraction of a
+    // millisecond, which can round to a different one than the scanner stored.
+    await utimes(path, before.atimeMs / 1000, before.mtimeMs / 1000);
     return null;
   }
   const msg = r.stderr.toString().trim() || r.stdout.toString().trim();

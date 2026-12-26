@@ -5,6 +5,8 @@ import { buildLayout, firstVisible, galleryOrder, groupAt, HEADER_H, rowHeightFo
 import { BulkDateDialog } from "./BulkDate";
 import { BulkLocationDialog } from "./BulkLocation";
 import { Icon } from "./Icons";
+import { confirmAction } from "./Confirm";
+import { SelectionBar, type SelectionAction } from "./SelectionBar";
 
 // Room on the left for the day headers' select-all checks.
 const LEFT = 44;
@@ -359,13 +361,14 @@ export function Gallery({
 
   const resetSelected = async () => {
     const n = manualIds.length;
-    if (
-      !confirm(
-        `Undo the location you set on ${nf.format(n)} photo${n === 1 ? "" : "s"}?\n\nEach goes back to the location stored in its file, or to no location if the file has none.`,
-      )
-    )
-      return;
+    const ok = await confirmAction({
+      title: `Reset the location of ${nf.format(n)} photo${n === 1 ? "" : "s"}?`,
+      text: `${n === 1 ? "It goes" : "Each goes"} back to the location stored in its file, or to no location if the file has none. The location you set is lost.`,
+      action: n === 1 ? "Reset location" : "Reset locations",
+    });
+    if (!ok) return;
     setBusy(true);
+    setAlbumError("");
     try {
       const r = await fetch(photoUrl("/api/locations/reset"), {
         method: "POST",
@@ -376,7 +379,7 @@ export function Gallery({
       clear();
       onLocationsChanged();
     } catch (err) {
-      alert((err as Error).message);
+      setAlbumError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -384,13 +387,14 @@ export function Gallery({
 
   const resetSelectedDates = async () => {
     const n = manualDateIds.length;
-    if (
-      !confirm(
-        `Undo the date you set on ${nf.format(n)} photo${n === 1 ? "" : "s"}?\n\nEach goes back to the date stored in its file, or worked out from the files around it.`,
-      )
-    )
-      return;
+    const ok = await confirmAction({
+      title: `Reset the date of ${nf.format(n)} photo${n === 1 ? "" : "s"}?`,
+      text: `${n === 1 ? "It goes" : "Each goes"} back to the date stored in its file, or worked out from the files around it. The date you set is lost.`,
+      action: n === 1 ? "Reset date" : "Reset dates",
+    });
+    if (!ok) return;
     setBusy(true);
+    setAlbumError("");
     try {
       const r = await fetch(photoUrl("/api/dates/reset"), {
         method: "POST",
@@ -401,11 +405,57 @@ export function Gallery({
       clear();
       onLocationsChanged();
     } catch (err) {
-      alert((err as Error).message);
+      setAlbumError((err as Error).message);
     } finally {
       setBusy(false);
     }
   };
+
+  const removeSelected = async () => {
+    setBusy(true);
+    setAlbumError("");
+    try {
+      await onRemoveFromAlbum!(visibleSelection);
+      clear();
+    } catch (err) {
+      setAlbumError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Only what applies to this selection. A count says when that's just some of the photos.
+  const moreActions: SelectionAction[] = [];
+  if (visibility === "all" && publicIds.length > 0)
+    moreActions.push({
+      icon: "lock",
+      label: privateIds.length ? `Make ${nf.format(publicIds.length)} private` : "Make private",
+      onClick: () => void changePrivacy(publicIds, true),
+    });
+  if (privateIds.length > 0)
+    moreActions.push({
+      icon: "lock",
+      label: publicIds.length ? `Remove ${nf.format(privateIds.length)} from Private` : "Remove from Private",
+      onClick: () => void changePrivacy(privateIds, false),
+    });
+  if (onRemoveFromAlbum && visibleSelection.length > 0)
+    moreActions.push({ icon: "album", label: "Remove from album", onClick: () => void removeSelected() });
+  const resetLabel = (n: number, what: string) =>
+    `Reset ${n < visibleSelection.length ? `${nf.format(n)} ` : ""}${what}${n === 1 ? "" : "s"}…`;
+  if (manualIds.length > 0)
+    moreActions.push({
+      icon: "revert",
+      label: resetLabel(manualIds.length, "location"),
+      title: "Go back to the locations stored in the files",
+      onClick: () => void resetSelected(),
+    });
+  if (manualDateIds.length > 0)
+    moreActions.push({
+      icon: "revert",
+      label: resetLabel(manualDateIds.length, "date"),
+      title: "Go back to the dates stored in the files",
+      onClick: () => void resetSelectedDates(),
+    });
 
   // ------------------------------------------------------------ render
   const items: React.ReactNode[] = [];
@@ -537,90 +587,23 @@ export function Gallery({
       )}
 
       {selecting && !coverPicker && (
-        <div className="selection-bar" role="toolbar" aria-label="Selection">
-          <button className="btn btn-ghost" onClick={clear} aria-label="Clear selection" title="Clear selection (Esc)">
-            ✕
-          </button>
-          <span className="selection-count">{nf.format(visibleSelection.length)} selected</span>
-          <button
-            className="btn btn-primary album-action"
-            disabled={!visibleSelection.length || busy}
-            onClick={() => onAddToAlbum(visibleSelection, clear)}
-          >
-            <Icon name="addAlbum" /> Add to album…
-          </button>
-          {visibility === "all" && publicIds.length > 0 && (
-            <button className="btn album-action" disabled={busy} onClick={() => void changePrivacy(publicIds, true)}>
-              <Icon name="lock" /> {privateIds.length ? `Make ${publicIds.length} private` : "Make private"}
-            </button>
-          )}
-          {privateIds.length > 0 && (
-            <button className="btn" disabled={busy} onClick={() => void changePrivacy(privateIds, false)}>
-              {publicIds.length ? `Remove ${privateIds.length} from Private` : "Remove from Private"}
-            </button>
-          )}
-          {onRemoveFromAlbum && (
-            <button
-              className="btn"
-              disabled={!visibleSelection.length || busy}
-              onClick={async () => {
-                setBusy(true);
-                setAlbumError("");
-                try {
-                  await onRemoveFromAlbum(visibleSelection);
-                  clear();
-                } catch (err) {
-                  setAlbumError((err as Error).message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              Remove from album
-            </button>
-          )}
-          <button
-            className="btn btn-primary"
-            disabled={!visibleSelection.length || busy}
-            onClick={() => setBulkOpen(true)}
-          >
-            Set location…
-          </button>
-          <button
-            className="btn btn-primary"
-            disabled={!visibleSelection.length || busy}
-            onClick={() => setBulkDateOpen(true)}
-          >
-            Set date…
-          </button>
-          {manualIds.length > 0 && (
-            <button
-              className="btn"
-              disabled={busy}
-              onClick={resetSelected}
-              title="Go back to the locations stored in the files"
-            >
-              Reset {manualIds.length < visibleSelection.length ? nf.format(manualIds.length) : ""} location
-              {manualIds.length === 1 ? "" : "s"}
-            </button>
-          )}
-          {manualDateIds.length > 0 && (
-            <button
-              className="btn"
-              disabled={busy}
-              onClick={resetSelectedDates}
-              title="Go back to the dates stored in the files"
-            >
-              Reset {manualDateIds.length < visibleSelection.length ? nf.format(manualDateIds.length) : ""} date
-              {manualDateIds.length === 1 ? "" : "s"}
-            </button>
-          )}
-          {albumError && (
-            <span className="error" role="alert">
-              {albumError}
-            </span>
-          )}
-        </div>
+        <SelectionBar
+          count={visibleSelection.length}
+          busy={busy}
+          error={albumError}
+          onClear={clear}
+          actions={[
+            {
+              icon: "addAlbum",
+              label: "Add to album",
+              short: "Album",
+              onClick: () => onAddToAlbum(visibleSelection, clear),
+            },
+            { icon: "pin", label: "Set location", short: "Location", onClick: () => setBulkOpen(true) },
+            { icon: "calendar", label: "Set date", short: "Date", onClick: () => setBulkDateOpen(true) },
+          ]}
+          more={moreActions}
+        />
       )}
 
       {bulkDateOpen && (
@@ -659,14 +642,13 @@ export function Gallery({
 interface Mark {
   /** Position on the rail. */
   y: number;
-  /** Content offset of the group it marks. */
-  cy: number;
   label: string | null;
 }
 
-const SNAP_PX = 10;
+/** How long the month stays up after scrolling stops. */
+const BUBBLE_MS = 900;
 
-/** Google-Photos-style date rail: years labelled, months as dots, drag to jump. */
+/** Date rail: months as dots on a line, years beside it, and a handle to drag. It goes exactly where it's put. */
 function Scrubber({
   layout,
   height,
@@ -681,6 +663,7 @@ function Scrubber({
   const rail = useRef<HTMLDivElement>(null);
   const [hoverY, setHoverY] = useState<number | null>(null);
   const dragging = useRef(false);
+  const [scrolling, setScrolling] = useState(false);
   const PAD_Y = 12;
   const track = Math.max(1, height - PAD_Y * 2);
   const toTrack = (cy: number) => PAD_Y + (cy / layout.height) * track;
@@ -695,7 +678,7 @@ function Scrubber({
     for (const g of layout.groups) {
       const ty = PAD_Y + (g.y / layout.height) * track;
       if (Number.isNaN(g.t)) {
-        out.push({ y: ty, cy: g.y, label: "?" });
+        out.push({ y: ty, label: "?" });
         continue;
       }
       const year = formatYear(g.t);
@@ -705,15 +688,15 @@ function Scrubber({
         lastMonth = month;
         // Labels need room; a crowded year becomes a dot.
         if (ty - lastLabelY >= 18) {
-          out.push({ y: ty, cy: g.y, label: year });
+          out.push({ y: ty, label: year });
           lastLabelY = ty;
           lastDotY = ty;
           continue;
         }
       } else if (month === lastMonth) continue;
       lastMonth = month;
-      if (ty - lastDotY >= 6 && ty - lastLabelY >= 10) {
-        out.push({ y: ty, cy: g.y, label: null });
+      if (ty - lastDotY >= 6) {
+        out.push({ y: ty, label: null });
         lastDotY = ty;
       }
     }
@@ -721,15 +704,31 @@ function Scrubber({
   }, [layout, track]);
 
   const localY = (e: React.PointerEvent) => e.clientY - rail.current!.getBoundingClientRect().top;
-  // On or next to a year label means "that year": snap to its first day.
-  const target = (ty: number) => {
-    let best: Mark | null = null;
-    for (const m of marks)
-      if (m.label && Math.abs(m.y - ty) <= SNAP_PX && (!best || Math.abs(m.y - ty) < Math.abs(best.y - ty))) best = m;
-    return best ? best.cy : toContent(ty);
+  const seek = (ty: number) => onSeek(toContent(ty));
+
+  // The month shows while scrolling too, however it's done, but not for the position the gallery opens at.
+  const lastTop = useRef(scrollTop);
+  useEffect(() => {
+    if (lastTop.current === scrollTop) return;
+    lastTop.current = scrollTop;
+    setScrolling(true);
+    const timer = setTimeout(() => setScrolling(false), BUBBLE_MS);
+    return () => clearTimeout(timer);
+  }, [scrollTop]);
+
+  const thumbY = toTrack(scrollTop);
+  const here = layout.groups[groupAt(layout.groups, scrollTop)];
+  const hereLabel = !here ? null : Number.isNaN(here.t) ? "?" : formatYear(here.t);
+  const showBubble = hoverY != null || scrolling;
+  // Fades out where it was, instead of moving back to the handle first.
+  const bubble = useRef({ y: thumbY, label: "" });
+  if (showBubble) {
+    const y = hoverY ?? thumbY;
+    bubble.current = { y, label: labelAt(layout, hoverY != null ? toContent(hoverY) : scrollTop) ?? "" };
+  }
+  const stopDragging = () => {
+    dragging.current = false;
   };
-  const seek = (ty: number) => onSeek(target(ty));
-  const hoverLabel = hoverY != null ? labelAt(layout, target(hoverY)) : null;
 
   return (
     <div
@@ -745,27 +744,28 @@ function Scrubber({
         setHoverY(y);
         if (dragging.current) seek(y);
       }}
-      onPointerUp={(e) => {
-        dragging.current = false;
-        rail.current!.releasePointerCapture(e.pointerId);
-      }}
+      onPointerUp={stopDragging}
+      onPointerCancel={stopDragging}
       onPointerLeave={() => !dragging.current && setHoverY(null)}
     >
+      <span className="scrubber-line" />
       {marks.map((m, i) =>
         m.label ? (
-          <span key={i} className="scrubber-year" style={{ top: m.y }}>
+          <span key={i} className={`scrubber-year ${m.label === hereLabel ? "is-here" : ""}`} style={{ top: m.y }}>
             {m.label}
           </span>
         ) : (
           <span key={i} className="scrubber-dot" style={{ top: m.y }} />
         ),
       )}
-      <span className="scrubber-thumb" style={{ top: toTrack(scrollTop) }} />
-      {hoverY != null && hoverLabel && (
-        <span className="scrubber-hover" style={{ top: Math.min(Math.max(hoverY, 14), height - 14) }}>
-          {hoverLabel}
-        </span>
-      )}
+      <span className="scrubber-thumb" style={{ top: thumbY }} />
+      <span
+        className={`scrubber-hover ${showBubble && bubble.current.label ? "is-shown" : ""}`}
+        style={{ top: Math.min(Math.max(bubble.current.y, 14), height - 14) }}
+        aria-hidden
+      >
+        {bubble.current.label}
+      </span>
     </div>
   );
 }

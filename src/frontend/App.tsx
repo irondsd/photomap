@@ -23,6 +23,7 @@ import { PeopleView, personName } from "./People";
 import { albumRequest, AlbumEditDialog, AlbumHeader, AlbumList, AlbumPicker } from "./AlbumViews";
 import { Icon, IconButton } from "./Icons";
 import { afterOverlayClose } from "./history";
+import { ConfirmHost } from "./Confirm";
 import type { AlbumCatalog, AlbumSummary } from "../albums";
 import type { PersonDetail } from "../people/store";
 import { withPhotoVisibility, type PhotoVisibility } from "../photo-visibility";
@@ -1358,6 +1359,7 @@ export function App() {
           )}
         </div>
       )}
+      <ConfirmHost />
       <SyncToast onOpenSettings={() => openLibrary("sync")} />
       {libraryOpen && (
         <Library

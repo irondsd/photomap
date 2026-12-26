@@ -39,7 +39,7 @@ test("a name already in the trash gets the time appended", async () => {
 
 test("a file in a read-only folder stays where it is", async () => {
   await chmod(lib, 0o555);
-  expect(moveInto(trash, join(lib, "a.jpg"))).rejects.toThrow("read-only");
+  await expect(moveInto(trash, join(lib, "a.jpg"))).rejects.toThrow("read-only");
   expect(await readdir(lib)).toEqual(["a.jpg"]);
   expect(await readdir(trash)).toEqual([".keep"]);
 });

@@ -93,9 +93,9 @@ describe("placement", () => {
 });
 
 describe("swipeDirection", () => {
-  test("a quick sideways flick turns the page", () => {
-    expect(swipeDirection(-120, 10, 200)).toBe("left");
-    expect(swipeDirection(90, -20, 300)).toBe("right");
+  test("sideways is left to the slider", () => {
+    expect(swipeDirection(-120, 10, 200)).toBeNull();
+    expect(swipeDirection(90, -20, 300)).toBeNull();
   });
   test("a vertical flick closes or opens", () => {
     expect(swipeDirection(5, 140, 250)).toBe("down");

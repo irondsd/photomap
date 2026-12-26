@@ -65,6 +65,18 @@ const paths = {
   plus: <path d="M12 5v14M5 12h14" />,
   forward: <path d="m9 5 7 7-7 7" />,
   back: <path d="m11 5-7 7 7 7M4 12h16" />,
+  pin: (
+    <>
+      <path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11Z" />
+      <circle cx="12" cy="10" r="2.5" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="4" y="5" width="16" height="16" rx="2" />
+      <path d="M4 10h16M8 3v4m8-4v4" />
+    </>
+  ),
   trash: <path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13m-8 4v5m4-5v5" />,
 };
 
