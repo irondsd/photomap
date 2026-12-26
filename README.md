@@ -88,9 +88,11 @@ The header switches between two views, **Map** and **Gallery**; the app reopens 
 
 The Android app in [`mobile/`](mobile/README.md) sends the photos and videos on your phone to Photomap over wifi, as original files with their GPS intact.
 
-1. In **Library → Phone sync**, tick **Accept phones on this network**. A pairing code appears.
+1. In **Library → Phone sync**, tick **Accept paired phones** and choose **Local network** or **Tailscale** above the pairing code.
 2. In the app, tap **Scan pairing code** and point it at the screen.
 3. Pick how far back to look (7 days to everything) and tap **Sync now**.
+
+For Tailscale, connect both devices to the same tailnet and set `PHOTOMAP_SYNC_TAILSCALE_URL` on the server (in `.env` for Docker Compose) to its Tailscale address and sync port, for example `http://100.x.y.z:4748`. If your Docker port mapping binds to specific host addresses, publish the sync port on the Tailscale IP as well. Restart Photomap to apply the setting. The phone saves the address from the QR code. To switch networks, unpair in the phone app and scan the other code. Both addresses use the same sync history. Manual sync can use mobile data over Tailscale, and daily scheduled sync still requires Wi-Fi.
 
 The sync folder is `~/Pictures/Photomap Sync` unless you set `PHOTOMAP_SYNC_DIR`. **Change** next to it picks another one, created if needed. Files received earlier stay where they are and aren't sent again. Files can go into `<year>/<month>` folders or straight into the sync folder, to match a flat camera roll. Photos the library already has are skipped too, matched by file name and capture time (within 14 hours, since the library stores local time), so pointing sync at a camera roll you copied over before doesn't duplicate it.
 

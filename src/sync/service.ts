@@ -337,10 +337,12 @@ export function resumeSync(onReceived: () => void) {
 export function syncStatus() {
   const enabled = getMeta(ENABLED_KEY) === "1";
   const url = syncUrl();
-  const payload: PairingPayload | null = url
-    ? { v: PROTOCOL_VERSION, url, token: pairingToken(), name: serverName() }
-    : null;
-  const qr = enabled && listener && payload ? renderSVG(JSON.stringify(payload), { border: 2 }) : null;
+  const tailscaleUrl = process.env.PHOTOMAP_SYNC_TAILSCALE_URL?.trim().replace(/\/+$/, "") || null;
+  const pairingQr = (address: string | null) => {
+    if (!enabled || !listener || !address) return null;
+    const payload: PairingPayload = { v: PROTOCOL_VERSION, url: address, token: pairingToken(), name: serverName() };
+    return renderSVG(JSON.stringify(payload), { border: 2 });
+  };
   const folder = syncDir();
   let indexedFolder: string | null = null;
   try {
@@ -362,7 +364,8 @@ export function syncStatus() {
     /** In Docker, the shared folders a sync folder can go in. */
     dockerFolders: dockerFolders(),
     inDocker,
-    qr,
+    qr: pairingQr(url),
+    tailscale: { url: tailscaleUrl, qr: pairingQr(tailscaleUrl) },
     ...syncedCount(),
   };
 }
