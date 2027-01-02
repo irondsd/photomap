@@ -1,6 +1,7 @@
 FROM oven/bun:1.4.4-debian
 
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
        ca-certificates curl ffmpeg libheif-examples libimage-exiftool-perl libraw-bin libjemalloc2 python3-venv \
     && rm -rf /var/lib/apt/lists/* \
