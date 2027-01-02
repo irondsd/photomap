@@ -6,7 +6,7 @@
  *   Writes them into the files with exiftool (EXIF for photos, QuickTime tags for videos).
  *   exiftool keeps each untouched file next to it as "<name>_original", unless --no-backup.
  *
- * The only command that changes photo files. Files that already agree are skipped, so it
+ * Files that already agree are skipped, so it
  * can be re-run after every editing session. Inferred dates and locations are never written.
  */
 import { existsSync } from "node:fs";

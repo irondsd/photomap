@@ -13,6 +13,7 @@
     "estimates": "bun src/scan/estimates-cli.ts",
     "geotag": "bun src/scan/geotag-cli.ts",
     "writeback": "bun src/scan/writeback-cli.ts",
+    "compress": "bun src/compress/cli.ts",
     "test": "bun test",
     "typecheck": "bun check",
     "format": "bun fmt",

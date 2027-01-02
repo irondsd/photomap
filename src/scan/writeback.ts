@@ -1,6 +1,6 @@
 /**
  * Writes dates and locations set by hand back into the photo files, with exiftool.
- * The only code that ever changes a photo file; see writeback-cli.ts.
+ * See writeback-cli.ts.
  */
 import { stat, utimes } from "node:fs/promises";
 import type { PhotoRow } from "../db";
